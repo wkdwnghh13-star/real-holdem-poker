@@ -38,26 +38,41 @@
   <div class="wrap">
     <p class="eyebrow">Privacy Policy</p>
     <h1>데드 맨즈 핸드 · 개인정보처리방침</h1>
-    <p>Dead Man's Hand — 시행일 2026년 11월 30일</p>
+    <p>Dead Man's Hand — 시행일 2026년 12월 18일 (이전 시행일 2026년 11월 30일)</p>
   </div>
 </header>
 
 <main>
 <h2>1. 요약</h2>
-<p>「데드 맨즈 핸드」(이하 "게임")는 <strong>게스트로 바로 플레이할 수 있고</strong>, 카카오·네이버·구글로 로그인하는 것은 선택입니다. 게임은 광고를 표시하지 않으며, 위치·연락처·사진·금융 정보를 수집하지 않습니다. 플레이 기록은 기본적으로 <strong>이용자의 기기 안에만</strong> 저장됩니다.</p>
+<p>「데드 맨즈 핸드」(이하 "게임")는 <strong>게스트로 바로 플레이할 수 있고</strong>, 구글·카카오·네이버로 로그인하는 것은 선택입니다. 위치·연락처·사진·금융 정보는 수집하지 않습니다.</p>
+<ul>
+  <li>게임은 <strong>Google AdMob의 보상형 광고와 전면 광고를 표시</strong>하며, 광고 제공을 위해 Google의 광고 SDK가 광고 식별자 등 일부 정보를 자동으로 수집합니다. 맞춤 광고 동의는 Google UMP(동의 관리) 화면으로 받습니다. (자세한 내용은 3항)</li>
+  <li>플레이 기록은 기기 안에 저장되고, 로그인하거나 클라우드 세이브·멀티플레이·랭킹·정산을 이용하면 <strong>게임 서버(Railway + Neon PostgreSQL)</strong>에도 저장됩니다. (4항)</li>
+  <li>광고·마케팅을 위해 정보를 판매하지 않습니다. 다만 광고 게재를 위해 Google AdMob에 광고 관련 정보가 전달됩니다. (3·7항)</li>
+</ul>
 
 <h2>2. 수집하는 정보</h2>
 <table>
   <tr><th>구분</th><th>항목</th><th>수집 시점 · 목적</th></tr>
   <tr>
     <td>SNS 로그인 (선택)</td>
-    <td>계정 식별자(회원번호), 닉네임, 프로필 이름, 이메일 주소(제공에 동의한 경우)</td>
-    <td>카카오·네이버·구글 로그인을 이용할 때. 계정 구분과 닉네임 표시, 저장 데이터 연동을 위해 사용합니다.</td>
+    <td>로그인 제공자의 계정 식별자, 닉네임·프로필 이름, 이메일 주소(제공에 동의한 경우)</td>
+    <td>구글·카카오·네이버 로그인을 이용할 때. 계정 구분, 닉네임 표시, 기기를 바꿔도 같은 계정(재화·이용권·세이브)을 복원하는 데 사용합니다.</td>
   </tr>
   <tr>
-    <td>게임 진행 데이터</td>
-    <td>닉네임, 보유 코인·조각, 보유 스킨, 도감·랭킹 기록, 실행 기록(도달 스테이지, 최고 족보 등)</td>
-    <td>플레이 중 자동 생성. 기기 내부 저장소(<code>save_data.json</code>)에 저장됩니다.</td>
+    <td>기기 식별 정보</td>
+    <td>앱이 무작위로 만든 설치 식별자</td>
+    <td>로그인하지 않고 플레이할 때 계정을 구분하고, 게스트 세이브를 서버에 연결하는 데 사용합니다. 전화번호·기기 일련번호는 수집하지 않습니다.</td>
+  </tr>
+  <tr>
+    <td>게임 진행 · 클라우드 세이브</td>
+    <td>닉네임, 코인·조각·하트, 보유 스킨, 도감·업적, 실행 기록(도달 스테이지, 최고 족보 등), 세이브 리비전</td>
+    <td>플레이 중 자동 생성. 기기 내부 저장소(<code>save_data.json</code>)에 저장되고, 서버 저장이 켜진 상태에서는 게임 서버에도 같은 내용이 저장되어 다른 기기에서 이어할 수 있습니다.</td>
+  </tr>
+  <tr>
+    <td>서버 정산 · 재화 기록</td>
+    <td>판 시작·종료 기록, 획득 재화와 그 검증 기록(작업 ID), 하트·코인 지급 한도 기록</td>
+    <td>게임 서버가 재화를 검증·지급할 때. 부정 이용과 중복 지급을 막고 정산을 확인하는 데 사용합니다.</td>
   </tr>
   <tr>
     <td>멀티플레이 · 랭킹 (이용 시)</td>
@@ -65,114 +80,181 @@
     <td>온라인 멀티플레이 또는 랭킹 서버에 접속할 때. 같은 방의 참가자에게 닉네임과 게임 상태가 전송됩니다.</td>
   </tr>
   <tr>
+    <td>광고 (Google AdMob)</td>
+    <td>광고 식별자(Android 광고 ID), IP 주소, 기기·앱 정보(기기 모델, OS·앱 버전, 언어), 광고 노출·클릭 등 광고 상호작용 정보, 동의 상태</td>
+    <td>광고를 요청·표시할 때 Google Mobile Ads SDK가 자동으로 수집합니다. 광고 게재, 빈도 제한, 부정 노출 방지, 보상형 광고의 보상 확인에 사용됩니다.</td>
+  </tr>
+  <tr>
     <td>결제 (해당 시)</td>
     <td>구매 상품 ID, 구매 영수증</td>
-    <td>인앱 결제를 사용하는 경우. 결제 정보(카드번호 등)는 Google Play가 처리하며 게임은 저장하지 않습니다.</td>
+    <td>인앱 결제를 운영하는 경우에만. 결제 정보(카드번호 등)는 Google Play가 처리하며 게임은 저장하지 않습니다. <strong>현재 이 앱은 유료 상품 결제를 운영하지 않습니다.</strong></td>
   </tr>
 </table>
 
 <h3>수집하지 않는 정보</h3>
 <ul>
-  <li>위치 정보, 연락처, 사진·카메라, 마이크, 통화 기록</li>
+  <li>위치 정보, 연락처, 사진·카메라, 마이크, 통화 기록, 문자 메시지</li>
   <li>주민등록번호 등 고유식별정보, 금융 계좌·카드 정보</li>
   <li>건강 정보, 생체 정보</li>
   <li>다른 앱의 사용 기록</li>
 </ul>
 
-<h2>3. 이용 목적</h2>
+<h2>3. 광고와 광고 식별자</h2>
+<p>게임은 <strong>Google AdMob</strong>을 통해 보상형 광고(광고를 보면 하트·코인이 지급됨)와 전면 광고(일정 판 수·간격 조건을 채웠을 때만 표시)를 게재합니다. 앱 시작, 전투 중, 종료 버튼에서는 전면 광고를 표시하지 않습니다.</p>
+<ul>
+  <li>광고 표시를 위해 Google Mobile Ads SDK가 <strong>광고 식별자, IP 주소, 기기·앱 정보, 광고 상호작용 정보</strong>를 자동으로 수집·처리합니다. 이 정보는 Google 및 광고 파트너의 정책에 따라 처리되며, 게임은 광고 식별자를 별도로 저장하지 않습니다.</li>
+  <li><strong>동의 관리(Google UMP)</strong>: 광고 SDK를 초기화하기 전에 동의 상태를 확인하고, 동의가 필요한 지역(EEA·영국·스위스 등)에서는 동의 화면을 표시합니다. 맞춤 광고는 동의한 경우에만 요청하며, 동의하지 않아도 게임은 그대로 플레이할 수 있습니다(이 경우 비맞춤 광고가 표시될 수 있습니다).</li>
+  <li><strong>보상형 광고 보상 검증(SSV)</strong>: Google이 광고 시청 완료를 서명한 콜백으로 알려 주면 게임 서버가 서명을 검증하고 보상을 지급합니다. 이때 <strong>광고 거래 ID(nonce)와 지급 내역</strong>이 중복 지급·부정 수령을 막기 위해 서버에 저장됩니다. 광고의 내용이나 시청 기록 자체를 게임이 보관하지는 않습니다.</li>
+  <li>기기 설정(Android 설정 → Google → 광고)에서 <strong>광고 ID를 재설정하거나 맞춤 광고를 끌 수 있습니다.</strong></li>
+</ul>
+<div class="note">Google의 데이터 처리에 대한 자세한 내용은 <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">policies.google.com/technologies/partner-sites</a> 및 <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a>에서 확인할 수 있습니다.</div>
+
+<h2>4. 서버에 저장되는 정보</h2>
+<p>게임은 로그인·클라우드 세이브·멀티플레이·랭킹·재화 정산을 위해 자체 게임 서버를 운영합니다. 서버는 <strong>Railway</strong>(호스팅)와 <strong>Neon PostgreSQL</strong>(데이터베이스)에서 운영되며, 통신은 HTTPS로 암호화됩니다.</p>
+<table>
+  <tr><th>서버 저장 항목</th><th>설명</th></tr>
+  <tr><td>계정 정보</td><td>서버가 만든 계정 ID, 로그인 제공자(구글·카카오·네이버), 제공자 계정 식별자(해시 처리), 닉네임, 마지막 접속 시각, 설치 식별자와 계정의 연결 정보</td></tr>
+  <tr><td>클라우드 세이브</td><td>게임 진행 데이터(코인·조각·하트, 스킨, 도감·업적, 실행 기록), 세이브 리비전</td></tr>
+  <tr><td>재화·정산 기록</td><td>재화 증감 내역과 검증 결과, 판 시작·종료 정산 기록, 일일 지급 한도 기록</td></tr>
+  <tr><td>광고 보상 기록</td><td>보상형 광고 SSV 검증 결과, 광고 거래 ID, 지급 내역</td></tr>
+  <tr><td>멀티플레이·랭킹</td><td>방 코드와 참가자 닉네임, 게임 진행 상태, 순위 기록</td></tr>
+</table>
+<p>결제를 운영하지 않는 현재는 카드·계좌 등 결제 수단 정보를 서버에 저장하지 않습니다.</p>
+
+<h2>5. 이용 목적</h2>
 <ol>
-  <li>게임 진행 상황 저장 및 복구(이어하기)</li>
+  <li>게임 진행 상황 저장 및 복구(이어하기, 기기 변경 시 계정 복원)</li>
   <li>닉네임·프로필 표시와 계정 구분</li>
   <li>멀티플레이 방 매칭과 랭킹 제공</li>
-  <li>인앱 결제한 상품의 지급 확인</li>
+  <li>재화 지급·정산의 검증과 부정 이용 방지</li>
+  <li>광고 게재와 보상형 광고의 보상 확인(Google AdMob)</li>
+  <li>인앱 결제한 상품의 지급 확인(결제를 운영하는 경우)</li>
   <li>오류 확인과 최소한의 서비스 개선</li>
 </ol>
-<p>게임은 위 목적 외로 정보를 사용하지 않으며, <strong>광고·마케팅 목적의 제3자 제공이나 판매를 하지 않습니다.</strong></p>
+<p>게임은 위 목적 외로 정보를 사용하지 않으며, <strong>이용자의 개인정보를 판매하지 않습니다.</strong> 광고 게재를 위한 정보는 Google AdMob(Google LLC)에 전달되며, 그 밖의 제3자에게 제공하지 않습니다.</p>
 
-<h2>4. 보관 기간과 파기</h2>
+<h2>6. 보관 기간과 파기</h2>
 <ul>
-  <li>기기 내 저장 데이터: 이용자가 게임을 삭제하거나 앱 안에서 초기화하면 함께 삭제됩니다.</li>
-  <li>서버 저장 데이터(멀티플레이·랭킹 이용 시): 마지막 접속 후 <strong>1년</strong>이 지나면 파기합니다.</li>
-  <li>이용자가 삭제를 요청하면 지체 없이(영업일 기준 7일 이내) 파기합니다.</li>
+  <li><strong>기기 내 저장 데이터</strong>: 이용자가 게임을 삭제하거나 앱 안에서 초기화하면 함께 삭제됩니다.</li>
+  <li><strong>서버 계정·세이브·랭킹·멀티플레이 기록</strong>: 계정이 유지되는 동안 보관하며, 계정 삭제 요청 시 지체 없이(영업일 기준 7일 이내) 파기합니다.</li>
+  <li><strong>재화·정산 원장과 광고 보상 검증 기록</strong>: 중복 지급·부정 이용 확인을 위해 최대 1년 보관한 뒤 파기합니다.</li>
   <li>관련 법령에서 보존을 요구하는 경우(예: 전자상거래법상 결제 기록) 해당 기간 동안 보관합니다.</li>
 </ul>
 
-<h2>5. 제3자 서비스</h2>
-<p>로그인과 결제를 위해 아래 서비스를 이용하며, 각 서비스는 자체 개인정보처리방침을 따릅니다.</p>
+<h2>7. 제3자 서비스</h2>
+<p>로그인·광고·서버 운영을 위해 아래 서비스를 이용하며, 각 서비스는 자체 개인정보처리방침을 따릅니다.</p>
 <table>
   <tr><th>서비스</th><th>제공자</th><th>이용 목적</th><th>방침</th></tr>
   <tr><td>Google Play 서비스 · 인앱 결제</td><td>Google LLC</td><td>앱 배포, 결제 처리</td><td><a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a></td></tr>
+  <tr><td>Google AdMob · Google Mobile Ads SDK · UMP</td><td>Google LLC</td><td>광고 게재, 광고 동의 관리, 보상 검증</td><td><a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">policies.google.com/technologies/partner-sites</a></td></tr>
   <tr><td>구글 로그인</td><td>Google LLC</td><td>계정 로그인(선택)</td><td><a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a></td></tr>
   <tr><td>카카오 로그인</td><td>Kakao Corp.</td><td>계정 로그인(선택)</td><td><a href="https://www.kakao.com/policy/privacy" target="_blank" rel="noopener">kakao.com/policy/privacy</a></td></tr>
   <tr><td>네이버 로그인</td><td>NAVER Corp.</td><td>계정 로그인(선택)</td><td><a href="https://policy.naver.com/rules/privacy.html" target="_blank" rel="noopener">policy.naver.com</a></td></tr>
+  <tr><td>Railway (게임 서버 호스팅)</td><td>Railway Corp.</td><td>서버 운영, 데이터 보관</td><td><a href="https://railway.com/legal/privacy" target="_blank" rel="noopener">railway.com/legal/privacy</a></td></tr>
+  <tr><td>Neon (PostgreSQL 데이터베이스)</td><td>Neon Inc.</td><td>서버 데이터 보관</td><td><a href="https://neon.com/privacy-policy" target="_blank" rel="noopener">neon.com/privacy-policy</a></td></tr>
 </table>
 <div class="note">로그인은 외부 브라우저에서 인증한 뒤 <code>127.0.0.1</code> 로컬 주소로 돌아오는 방식이며, 게임은 인증 결과(식별자·닉네임)만 받습니다. 비밀번호는 게임이 보관하지 않습니다.</div>
 
-<h2>6. 이용자의 권리</h2>
-<p>이용자는 언제든지 자신의 정보 열람·정정·삭제를 요청할 수 있습니다. 게임 안의 <strong>로그아웃</strong>과 <strong>데이터 초기화</strong>로 계정 연동과 기기 내 저장 데이터를 직접 지울 수 있고, 서버에 저장된 기록은 아래 문의처로 요청하면 삭제합니다.</p>
+<h2>8. 이용자의 권리와 계정 삭제</h2>
+<p>이용자는 언제든지 자신의 정보 열람·정정·삭제를 요청할 수 있습니다.</p>
+<ul>
+  <li><strong>앱 안에서 삭제</strong>: 홈 화면의 <strong>「규칙」</strong> 버튼을 눌러 열리는 화면에서 <strong>「계정 삭제」</strong> 버튼을 두 번 누르면(실수 방지 확인) 서버 계정과 서버에 저장된 세이브·재화·랭킹 기록이 삭제됩니다. 로그인하지 않고 플레이한 경우에는 계정 연결이 끊기고 기기 안의 진행 데이터를 지우려면 앱을 삭제하거나 기기 설정에서 앱 데이터를 삭제하면 됩니다.</li>
+  <li><strong>웹에서 요청</strong>: <a href="./delete-account.html">계정 및 데이터 삭제 요청 페이지</a>의 안내에 따라 이메일로 요청할 수 있습니다. 요청을 받은 날부터 영업일 기준 7일 이내에 삭제하고 회신합니다.</li>
+</ul>
 
-<h2>7. 아동의 개인정보</h2>
+<h2>9. 아동의 개인정보</h2>
 <p>게임은 만 14세 미만 아동을 주 대상으로 하지 않으며, 아동으로부터 고의로 개인정보를 수집하지 않습니다. 아동의 정보가 수집된 사실을 알게 되면 즉시 파기합니다. 보호자가 삭제를 원하면 아래 문의처로 연락해 주세요.</p>
+<p>아동을 대상으로 맞춤 광고를 게재하지 않으며, 앱의 콘텐츠 등급과 Google Play 가족 정책에 따라 광고 설정을 관리합니다.</p>
 
-<h2>8. 안전성 확보 조치</h2>
+<h2>10. 안전성 확보 조치</h2>
 <ul>
   <li>서버 통신은 HTTPS로 암호화합니다.</li>
+  <li>로그인 제공자 계정 식별자는 해시 처리하여 보관합니다.</li>
   <li>수집 항목을 서비스 제공에 필요한 최소한으로 제한합니다.</li>
   <li>인증 정보(토큰)는 기기 내부에만 보관하며 외부에 노출하지 않습니다.</li>
 </ul>
 
-<h2>9. 방침의 변경</h2>
+<h2>11. 방침의 변경</h2>
 <p>이 방침이 바뀌면 이 페이지에 변경 내용과 시행일을 게시합니다. 중요한 변경의 경우 앱 업데이트 안내로 알립니다.</p>
 
-<h2>10. 문의처</h2>
+<h2>12. 문의처</h2>
 <table>
-  <tr><th>개인정보 보호 책임자</th><td>장주호</td></tr>
-  <tr><th>이메일</th><td><a href="mailto:wkdwngh1@naver.com">wkdwngh1@naver.com</a></td></tr>
+  <tr><th>개발자</th><td>Juho Studio (장주호)</td></tr>
+  <tr><th>이메일</th><td><a href="mailto:deadmanshand.kr@gmail.com">deadmanshand.kr@gmail.com</a></td></tr>
   <tr><th>앱 이름 · 패키지</th><td>데드 맨즈 핸드 · <code>com.juho.deadmanshand</code></td></tr>
 </table>
 
 <hr class="sep">
 
 <h2 id="en">Privacy Policy (English)</h2>
-<p><strong>Dead Man's Hand</strong> · Effective date: November 30, 2026</p>
+<p><strong>Dead Man's Hand</strong> · Effective date: December 18, 2026 (previous version: November 30, 2026)</p>
 
 <h3>1. Summary</h3>
-<p>The game can be played immediately as a guest. Signing in with Kakao, Naver or Google is optional. The game shows no advertising and does not collect your location, contacts, photos or payment details. Your progress is stored on your own device by default.</p>
+<p>The game can be played immediately as a guest. Signing in with Google, Kakao or Naver is optional. We do not collect your location, contacts, photos or payment details.</p>
+<ul>
+  <li>The game <strong>shows rewarded and interstitial ads through Google AdMob</strong>. Google's advertising SDK automatically collects some information such as the advertising ID, and we ask for personalized-ads consent through Google's UMP consent flow (see section 3).</li>
+  <li>Your progress is stored on your device, and when you sign in or use cloud save, multiplayer, rankings or economy settlement it is also stored on <strong>our game server (Railway + Neon PostgreSQL)</strong> (see section 4).</li>
+  <li>We do not sell your personal information. Ad-related information is shared with Google AdMob to serve ads (sections 3 and 7).</li>
+</ul>
 
 <h3>2. What we collect</h3>
 <ul>
-  <li><strong>Optional social sign-in:</strong> account identifier, nickname, profile display name, and email address if you consent to share it. Used to recognize your account, display your nickname and link your save data.</li>
-  <li><strong>Game progress:</strong> nickname, coins, shards, owned skins, codex and ranking records, run statistics. Stored locally on your device.</li>
+  <li><strong>Optional social sign-in:</strong> provider account identifier, nickname/display name, and email address if you consent to share it. Used to recognize your account, display your nickname and restore the same account (currency, entitlements, save) on another device.</li>
+  <li><strong>Device identifier:</strong> a random installation ID created by the app, used to identify a guest account and link guest progress to the server. We do not collect phone numbers or hardware serial numbers.</li>
+  <li><strong>Game progress and cloud save:</strong> nickname, coins, shards, hearts, owned skins, codex and achievements, run statistics, save revision. Stored locally and, when server save is used, on the game server.</li>
+  <li><strong>Server settlement records:</strong> run start/finish records, currency grants and their verification IDs, daily grant limits — used to validate currency, prevent duplicate or fraudulent grants, and confirm settlement.</li>
   <li><strong>Online play (when used):</strong> nickname, room code, in-game state and ranking entries, shared with other players in the same room.</li>
-  <li><strong>Purchases (if offered):</strong> product ID and receipt. Payment details are handled by Google Play and are never stored by the game.</li>
+  <li><strong>Advertising (Google AdMob):</strong> advertising ID (Android Advertising ID), IP address, device and app information (model, OS and app version, language), ad interaction data, and consent status. Collected automatically by the Google Mobile Ads SDK when an ad is requested or shown.</li>
+  <li><strong>Purchases (if offered):</strong> product ID and receipt. Payment details are handled by Google Play and are never stored by the game. <strong>The app currently has no paid in-app purchases.</strong></li>
 </ul>
-<p>We do not collect location data, contacts, photos, camera, microphone, health data, or financial account information. We do not sell or share your information for advertising.</p>
+<p>We do not collect location data, contacts, photos, camera, microphone, call logs, text messages, health data, biometric data or financial account information.</p>
 
-<h3>3. Retention and deletion</h3>
-<p>Local data is deleted when you delete the app or use the in-game reset. Server-side records (online play and rankings only) are deleted after one year of inactivity or within 7 business days of a deletion request, except where law requires longer retention.</p>
+<h3>3. Advertising and the advertising ID</h3>
+<ul>
+  <li>We serve <strong>rewarded ads</strong> (watch an ad to receive a heart or coins) and <strong>interstitial ads</strong> (only under run-count and time-gap limits) through Google AdMob. We do not show interstitials at app start, during combat, or on the quit button.</li>
+  <li>The Google Mobile Ads SDK automatically collects and processes the <strong>advertising ID, IP address, device and app information, and ad interaction data</strong>. This is processed under Google's and its partners' policies; the game does not store the advertising ID itself.</li>
+  <li><strong>Consent (Google UMP):</strong> the app checks consent status before initializing the ads SDK and shows a consent form where required (EEA, UK, Switzerland and similar). Personalized ads are requested only with consent; if you decline, the game still works and non-personalized ads may be shown.</li>
+  <li><strong>Rewarded ad verification (SSV):</strong> when Google sends a signed callback confirming that an ad was watched, our server verifies the signature and grants the reward. The <strong>ad transaction ID (nonce) and the grant record</strong> are stored on the server to prevent duplicate or fraudulent rewards. We do not keep the ad content or a viewing history.</li>
+  <li>You can <strong>reset your advertising ID or opt out of personalized ads</strong> in Android Settings → Google → Ads.</li>
+</ul>
+<p>See <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">policies.google.com/technologies/partner-sites</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a> for Google's data practices.</p>
 
-<h3>4. Third-party services</h3>
-<p>Google Play services and in-app billing (Google LLC), Google Sign-In (Google LLC), Kakao Login (Kakao Corp.) and Naver Login (NAVER Corp.). Each service follows its own privacy policy. Sign-in happens in your external browser; the game receives only the identifier and nickname and never stores your password.</p>
+<h3>4. What the server stores</h3>
+<p>Our game server runs on <strong>Railway</strong> (hosting) with <strong>Neon PostgreSQL</strong> (database), and all traffic uses HTTPS. The server stores: server account ID, sign-in provider (Google, Kakao, Naver), hashed provider account identifier, nickname, last-seen time, installation-to-account link; cloud save data (currency, skins, codex, achievements, run records, save revision); currency and settlement records; rewarded-ad verification records (ad transaction ID and grant); and multiplayer room and ranking records. No card or bank details are stored while purchases are not offered.</p>
 
-<h3>5. Your rights</h3>
-<p>You may request access to, correction of, or deletion of your information at any time. Logging out and resetting data inside the game removes the account link and local save. For server records, contact us below.</p>
+<h3>5. Retention and deletion</h3>
+<ul>
+  <li><strong>Local data:</strong> deleted when you delete the app or use the in-game reset.</li>
+  <li><strong>Server account, save, ranking and multiplayer records:</strong> kept while the account exists and deleted within 7 business days of a deletion request.</li>
+  <li><strong>Currency/settlement ledger and rewarded-ad verification records:</strong> kept for up to one year to detect duplicate or fraudulent grants, then deleted.</li>
+  <li>Where law requires longer retention (for example payment records under Korean e-commerce law), the records are kept for that period.</li>
+</ul>
 
-<h3>6. Children</h3>
-<p>The game is not directed at children under 14 and does not knowingly collect their personal information. If such information is discovered, it is deleted immediately.</p>
+<h3>6. Third-party services</h3>
+<p>Google Play services and in-app billing (Google LLC), Google AdMob / Google Mobile Ads SDK / UMP (Google LLC), Google Sign-In (Google LLC), Kakao Login (Kakao Corp.), Naver Login (NAVER Corp.), Railway (Railway Corp., server hosting) and Neon (Neon Inc., database). Each service follows its own privacy policy. Sign-in happens in your external browser; the game receives only the identifier and nickname and never stores your password.</p>
 
-<h3>7. Security</h3>
-<p>Server communication uses HTTPS. We limit collection to what the service needs and keep authentication tokens on the device.</p>
+<h3>7. Your rights and account deletion</h3>
+<ul>
+  <li><strong>In the app:</strong> open the <strong>"Rules" (규칙)</strong> screen from the home screen and press <strong>"Delete account" (계정 삭제)</strong> twice to confirm. This deletes your server account and its save, currency and ranking records. Guests can remove local progress by deleting the app or clearing its app data.</li>
+  <li><strong>On the web:</strong> follow the instructions on the <a href="./delete-account.html">account and data deletion page</a>. We delete the data within 7 business days and reply to confirm.</li>
+</ul>
 
-<h3>8. Changes</h3>
+<h3>8. Children</h3>
+<p>The game is not directed at children under 14 and does not knowingly collect their personal information. If such information is discovered, it is deleted immediately. We do not serve personalized ads to children and manage ad settings according to the app's content rating and Google Play Families policy.</p>
+
+<h3>9. Security</h3>
+<p>Server communication uses HTTPS. Provider account identifiers are hashed. We limit collection to what the service needs and keep authentication tokens on the device.</p>
+
+<h3>10. Changes</h3>
 <p>Any change to this policy will be posted on this page with its effective date.</p>
 
-<h3>9. Contact</h3>
-<p>Data protection contact: Juho Jang · <a href="mailto:wkdwngh1@naver.com">wkdwngh1@naver.com</a> · App: Dead Man's Hand (<code>com.juho.deadmanshand</code>)</p>
+<h3>11. Contact</h3>
+<p>Developer: Juho Studio (Juho Jang) · <a href="mailto:deadmanshand.kr@gmail.com">deadmanshand.kr@gmail.com</a> · App: Dead Man's Hand (<code>com.juho.deadmanshand</code>)</p>
 
 <a class="lang" href="#top">맨 위로 / Back to top</a>
 
 <footer>
-  © 2026 Juho Jang. 데드 맨즈 핸드 · Dead Man's Hand. 이 문서는 GitHub Pages 등 정적 호스팅에 그대로 올려 사용할 수 있습니다.
+  © 2026 Juho Studio. 데드 맨즈 핸드 · Dead Man's Hand. 이 문서는 GitHub Pages 등 정적 호스팅에 그대로 올려 사용할 수 있습니다.
 </footer>
 </main>
 </body>
