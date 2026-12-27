@@ -212,8 +212,11 @@
         hostAction(function () { app.game.flip(1, performance.now()); });
         break;
       case 'bell': {
-        var pressHost = (typeof msg.p === 'number' && isFinite(msg.p)) ? msg.p + app.net.offGuest : performance.now();
-        hostAction(function () { app.game.bell(1, pressHost, performance.now()); });
+        // 시계 보정이 아직 안 됐으면 도착 시각으로 대신한다 (오프셋 0으로 잘못 계산하는 것 방지)
+        var pressHost = (typeof msg.p === 'number' && isFinite(msg.p) && app.net.clockSynced)
+          ? msg.p + app.net.offGuest : performance.now();
+        var tol = Math.max(120, Math.round((app.net.ping || 0) / 2) + 80); // 핑에 맞춘 허용 지연
+        hostAction(function () { app.game.bell(1, pressHost, performance.now(), tol); });
         break;
       }
       case 'rematch':

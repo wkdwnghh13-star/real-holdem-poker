@@ -3,7 +3,7 @@
 폰 세로 화면 그대로 두 사람이 실시간으로 붙는 **온라인 2인 할리갈리**. 설치 없음, 서버 비용 0원.
 브라우저 하나(`index.html`)로 돌아가며, 정적 호스팅(GitHub Pages)에 그대로 올릴 수 있다.
 
-- 라이브: https://wkdwnghh13-star.github.io/halligalli-pixel/
+- 라이브: https://wkdwnghh13-star.github.io/real-holdem-poker/halligalli/
 - 초대: 방 만들기 → `초대 링크 복사` → 친구가 링크를 누르면 자동 입장 (`?room=4821`)
 - 혼자 연습: 홈 → `혼자 AI 연습` (쉬움 / 보통 / 어려움)
 
@@ -64,3 +64,13 @@ python3 tests/e2e_net.py          # 온라인 프로토콜(셰임 전송·비대
 python3 tests/e2e_lc.py           # 마지막 1회 기회 UI 플로우
 python3 tests/layout_check.py     # 390×844 · 360×640 · 375×667 · 412×915 · 320×568 레이아웃
 ```
+
+## 검증 결과
+- 규칙 유닛 + 랜덤 300판 + 동시입력 1000회: **97/97 PASS** (`docs/test_report.md`)
+- 온라인 프로토콜 E2E(비대칭 지연 셰임): **17/17 PASS** — 반응속도 호스트 계산 234ms vs 게스트 로컬 217ms
+- 마지막 1회 기회 UI 플로우: **9/9 PASS**
+- 레이아웃 5개 뷰포트 × 3화면: **깨짐 0건**
+- ChatGPT 외부 검수: 원격 브라우저 세션 크레딧 소진(`energy_exhausted`)으로 미진행 — 자체 리뷰로 대체(`docs/test_report.md` 7~8절)
+
+## 스크린샷
+`docs/screens/` — 홈, 게임, 합5 반응창, 정타 배너, 헛종 배너, LAST CHANCE, 결과, 대기, 온라인(양쪽).

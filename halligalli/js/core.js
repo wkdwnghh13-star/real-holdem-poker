@@ -19,7 +19,8 @@
     MERCY_MS: 150,       // 정타 판정 직후 늦게 도착한 벨은 벌점 없이 무시
     LEAD_MS: 40,         // 플립 공개 예약 리드
     RING_WINDOW_MS: 750, // 5가 공개된 직후 다음 플립을 잠그는 반응 배틀 창
-    END_DELAY_MS: 520    // 세트 종료 오버레이 지연
+    END_DELAY_MS: 520,   // 세트 종료 오버레이 지연
+    PRESS_TOL_MS: 250    // 과거 시각 위조 방지: 이보다 오래된 press 타임스탬프는 now-tol로 당긴다
   };
 
   // ---------- 덱 ----------
@@ -212,12 +213,14 @@
   };
 
   // ---------- 벨 ----------
-  HostGame.prototype.bell = function (player, pressHost, now) {
+  HostGame.prototype.bell = function (player, pressHost, now, tolMs) {
     if (now == null) now = this.now();
     var s = this.state;
     if (s.phase !== 'playing' && s.phase !== 'lastchance') return { ok: false, reason: 'phase' };
-    // 미래 시각 위조 방지: 지금(+5ms)보다 뒤면 자른다
+    // 타임스탬프 위조 방지: 미래(+5ms)로는 못 미루고, 너무 오래된 과거는 도착 시각 기준 tol 안으로 당긴다
     pressHost = Math.min(pressHost, now + 5);
+    var tol = (tolMs != null && isFinite(tolMs)) ? Math.max(0, tolMs) : C.PRESS_TOL_MS;
+    if (pressHost < now - tol) pressHost = now - tol;
     if (pressHost < s.lockUntil[player]) return { ok: false, reason: 'locked' };
     // 정산 직후 150ms 안에 누른 벨(반응이 늦어 뒤따라온 벨)은 벌점 없이 무시
     if (pressHost >= s.lastResolveAt && pressHost < s.lastResolveAt + C.MERCY_MS) return { ok: false, reason: 'mercy' };
@@ -268,7 +271,8 @@
     s.lastResult = { kind: 'wrong', player: player, at: pressHost, given: given, lockUntil: s.lockUntil[player] };
     this._emit({ type: 'wrong', player: player, at: pressHost, given: given, lockUntil: s.lockUntil[player] });
     // 페널티로 카드가 오가며 0장/복귀가 바뀔 수 있으니 마지막 기회 상태를 다시 맞춘다
-    if (s.phase === 'playing') {
+    // (단, 마지막 기회 창(window)이 열려 있으면 그 창은 건드리지 않는다)
+    if (s.phase === 'playing' && !(s.lc && s.lc.stage === 'window')) {
       var z0 = s.decks[0].length === 0, z1 = s.decks[1].length === 0;
       if (z0 || z1) {
         var zero = z0 ? 0 : 1;

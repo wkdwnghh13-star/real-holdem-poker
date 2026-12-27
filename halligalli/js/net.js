@@ -58,7 +58,7 @@
     this.cbs = opts;
     this.guestId = null;
     this.primary = null;
-    this.offGuest = 0; this.ping = null; this.transport = null;
+    this.offGuest = 0; this.clockSynced = false; this.ping = null; this.transport = null;
     this.closed = false;
     this._conn = null; this._peer = null;
     this.ch = { p2p: null, relay: null };
@@ -117,9 +117,14 @@
   };
   HostNet.prototype._incoming = function (chan, msg) {
     if (this.closed || !msg || typeof msg !== 'object') return;
+    this.lastSeenAt = performance.now();
     if (this.cbs.onActivity) this.cbs.onActivity();
     if (msg.t === 'hello') {
+      // 다른 게스트가 같은 코드로 끼어들어 자리를 빼앗지 못하게: 기존 게스트가 방금까지 활동 중이면 새 hello 무시
+      if (this.guestId && msg.gid && msg.gid !== this.guestId && (performance.now() - (this.lastSeenAt || 0) < 2500)) return;
+      this.lastSeenAt = performance.now();
       var isNew = (msg.gid !== this.guestId) || this.primary !== chan;
+      if (msg.gid !== this.guestId) this.clockSynced = false; // 새 게스트 → 오프셋 다시 측정
       this.guestId = msg.gid || 'anon';
       this.primary = chan;
       this.transport = chan;
@@ -129,7 +134,7 @@
     }
     if (this.guestId && msg.gid && msg.gid !== this.guestId) return;
     if (msg.t === 'clock') {
-      if (typeof msg.off === 'number' && isFinite(msg.off)) this.offGuest = msg.off;
+      if (typeof msg.off === 'number' && isFinite(msg.off)) { this.offGuest = msg.off; this.clockSynced = true; }
       if (typeof msg.rtt === 'number') this.ping = msg.rtt;
       this._status();
       return;
