@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100">
+  <defs>
+    <linearGradient id="cr" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3a0"/>
+      <stop offset=".4" stop-color="#ffcb34"/>
+      <stop offset="1" stop-color="#c07c0c"/>
+    </linearGradient>
+    <radialGradient id="gem" cx="35%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#a8f0ff"/>
+      <stop offset=".5" stop-color="#25b6d8"/>
+      <stop offset="1" stop-color="#0f6386"/>
+    </radialGradient>
+    <radialGradient id="gemr" cx="35%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#ffb0b0"/>
+      <stop offset=".5" stop-color="#ee2b48"/>
+      <stop offset="1" stop-color="#8a0f24"/>
+    </radialGradient>
+  </defs>
+  <path d="M16 80 L8 30 L36 50 L60 16 L84 50 L112 30 L104 80 Z" fill="url(#cr)" stroke="#6b3f06" stroke-width="3.6" stroke-linejoin="round"/>
+  <rect x="14" y="76" width="92" height="14" rx="5" fill="url(#cr)" stroke="#6b3f06" stroke-width="3.4"/>
+  <path d="M22 44 L20 70" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+  <circle cx="8" cy="30" r="7" fill="url(#cr)" stroke="#6b3f06" stroke-width="2.6"/>
+  <circle cx="60" cy="15" r="8" fill="url(#cr)" stroke="#6b3f06" stroke-width="2.6"/>
+  <circle cx="112" cy="30" r="7" fill="url(#cr)" stroke="#6b3f06" stroke-width="2.6"/>
+  <circle cx="60" cy="83" r="6" fill="url(#gem)" stroke="#0c4a63" stroke-width="2"/>
+  <circle cx="36" cy="83" r="4.6" fill="url(#gemr)" stroke="#6b0c1c" stroke-width="1.8"/>
+  <circle cx="84" cy="83" r="4.6" fill="url(#gemr)" stroke="#6b0c1c" stroke-width="1.8"/>
+  <circle cx="60" cy="54" r="5.4" fill="url(#gem)" stroke="#0c4a63" stroke-width="2"/>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="lm" cx="36%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#f2ffb4"/>
+      <stop offset=".3" stop-color="#b9f056"/>
+      <stop offset=".68" stop-color="#6cc93a"/>
+      <stop offset="1" stop-color="#2f7f26"/>
+    </radialGradient>
+    <linearGradient id="lml" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a8f276"/>
+      <stop offset="1" stop-color="#2c9940"/>
+    </linearGradient>
+    <linearGradient id="lms" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6e4a1c"/>
+      <stop offset="1" stop-color="#3e260c"/>
+    </linearGradient>
+  </defs>
+  <!-- 줄기 -->
+  <rect x="56" y="10" width="7" height="22" rx="3.5" fill="url(#lms)" stroke="#2c1806" stroke-width="2.4" transform="rotate(8 60 22)"/>
+  <!-- 잎 -->
+  <path d="M62 26 C70 10 92 6 104 12 C98 28 80 36 62 26 Z" fill="url(#lml)" stroke="#175a2c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M68 24 C80 18 92 14 100 13" fill="none" stroke="#d6ff9e" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>
+  <!-- 열매 -->
+  <ellipse cx="58" cy="68" rx="45" ry="42" fill="url(#lm)" stroke="#1c4a14" stroke-width="3.6"/>
+  <!-- 아래 그늘 -->
+  <path d="M20 80 C26 98 44 108 60 108 C78 108 94 96 99 78 C88 92 74 98 60 98 C46 98 32 92 20 80 Z" fill="#14531a" opacity=".3"/>
+  <!-- 껍질 점 -->
+  <g fill="#2a7a22" opacity=".28">
+    <circle cx="82" cy="72" r="2.4"/><circle cx="92" cy="58" r="2"/><circle cx="74" cy="88" r="2"/>
+    <circle cx="88" cy="84" r="1.8"/><circle cx="66" cy="96" r="2"/><circle cx="44" cy="92" r="1.8"/>
+  </g>
+  <!-- 하이라이트 -->
+  <ellipse cx="38" cy="50" rx="15" ry="10" fill="#fff" opacity=".45" transform="rotate(-32 38 50)"/>
+  <ellipse cx="33" cy="46" rx="6" ry="4" fill="#fff" opacity=".75" transform="rotate(-32 33 46)"/>
+  <ellipse cx="86" cy="52" rx="5" ry="9" fill="#eaffb0" opacity=".35" transform="rotate(24 86 52)"/>
+</svg>

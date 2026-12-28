@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="sb" cx="38%" cy="30%" r="78%">
+      <stop offset="0" stop-color="#ff9a8a"/>
+      <stop offset=".38" stop-color="#f0385a"/>
+      <stop offset=".78" stop-color="#cf1b3e"/>
+      <stop offset="1" stop-color="#8e0f2a"/>
+    </radialGradient>
+    <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7be07a"/>
+      <stop offset=".55" stop-color="#35b455"/>
+      <stop offset="1" stop-color="#1e7d3c"/>
+    </linearGradient>
+    <linearGradient id="sgl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a6f08e"/>
+      <stop offset="1" stop-color="#34a94f"/>
+    </linearGradient>
+  </defs>
+  <!-- 본체 -->
+  <path d="M60 44 C47 27 21 31 18 57 C15 82 40 103 60 113 C80 103 105 82 102 57 C99 31 73 27 60 44 Z"
+        fill="url(#sb)" stroke="#5e0c1e" stroke-width="3.6" stroke-linejoin="round"/>
+  <!-- 아래쪽 그늘 -->
+  <path d="M24 70 C30 90 48 104 60 110 C72 104 90 90 96 70 C84 86 72 92 60 92 C48 92 36 86 24 70 Z"
+        fill="#6e0a20" opacity=".28"/>
+  <!-- 씨 -->
+  <g fill="#ffe9a6" stroke="#b9892a" stroke-width=".8">
+    <ellipse cx="41" cy="58" rx="3.2" ry="4.6" transform="rotate(-14 41 58)"/>
+    <ellipse cx="60" cy="56" rx="3.2" ry="4.6"/>
+    <ellipse cx="79" cy="58" rx="3.2" ry="4.6" transform="rotate(14 79 58)"/>
+    <ellipse cx="34" cy="74" rx="3.1" ry="4.4" transform="rotate(-18 34 74)"/>
+    <ellipse cx="51" cy="73" rx="3.1" ry="4.4" transform="rotate(-5 51 73)"/>
+    <ellipse cx="69" cy="73" rx="3.1" ry="4.4" transform="rotate(5 69 73)"/>
+    <ellipse cx="86" cy="74" rx="3.1" ry="4.4" transform="rotate(18 86 74)"/>
+    <ellipse cx="45" cy="90" rx="3" ry="4.2" transform="rotate(-10 45 90)"/>
+    <ellipse cx="62" cy="91" rx="3" ry="4.2"/>
+    <ellipse cx="79" cy="89" rx="3" ry="4.2" transform="rotate(10 79 89)"/>
+    <ellipse cx="60" cy="104" rx="2.8" ry="4"/>
+  </g>
+  <!-- 하이라이트 -->
+  <ellipse cx="40" cy="48" rx="10" ry="14" fill="#fff" opacity=".42" transform="rotate(-24 40 48)"/>
+  <ellipse cx="35" cy="42" rx="4" ry="6" fill="#fff" opacity=".7" transform="rotate(-24 35 42)"/>
+  <!-- 꼭지 잎 -->
+  <path d="M60 46 C52 36 40 34 28 26 C42 24 54 28 61 40 Z" fill="url(#sg)" stroke="#175a2c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M60 46 C68 36 80 34 92 26 C78 24 66 28 59 40 Z" fill="url(#sg)" stroke="#175a2c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M56 42 C48 32 46 22 50 12 C56 20 60 30 60 42 Z" fill="url(#sgl)" stroke="#175a2c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M64 42 C72 32 74 22 70 12 C64 20 60 30 60 42 Z" fill="url(#sgl)" stroke="#175a2c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M57 34 C57 26 59 18 60 13 C62 18 63 26 62 34 Z" fill="#c8f7a0" opacity=".55"/>
+  <rect x="57.5" y="4" width="5" height="14" rx="2.5" fill="#5d9a34" stroke="#175a2c" stroke-width="2.4"/>
+</svg>

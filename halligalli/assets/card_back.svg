@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 86 118">
+  <defs>
+    <radialGradient id="cbg" cx="35%" cy="25%" r="95%">
+      <stop offset="0" stop-color="#d1354f"/>
+      <stop offset=".45" stop-color="#9c1a35"/>
+      <stop offset="1" stop-color="#560b1f"/>
+    </radialGradient>
+    <linearGradient id="cgold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff2b0"/>
+      <stop offset=".5" stop-color="#ffc83a"/>
+      <stop offset="1" stop-color="#b87408"/>
+    </linearGradient>
+    <pattern id="lat" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M6 1 L11 6 L6 11 L1 6 Z" fill="none" stroke="#ffd76a" stroke-width="1" opacity=".4"/>
+    </pattern>
+  </defs>
+  <rect x="1.2" y="1.2" width="83.6" height="115.6" rx="10" fill="url(#cbg)" stroke="#3a0814" stroke-width="2.4"/>
+  <rect x="4.5" y="4.5" width="77" height="109" rx="7.5" fill="none" stroke="url(#cgold)" stroke-width="2"/>
+  <rect x="9" y="9" width="68" height="100" rx="5" fill="url(#lat)" opacity=".55"/>
+  <rect x="9" y="9" width="68" height="100" rx="5" fill="none" stroke="#ffd76a" stroke-width=".8" opacity=".55"/>
+  <circle cx="43" cy="59" r="21" fill="url(#cgold)" stroke="#7a4a06" stroke-width="1.6"/>
+  <circle cx="43" cy="59" r="16.5" fill="#8c1630"/>
+  <!-- 미니 종 실루엣 -->
+  <path d="M43 45 C36 45 32 51 32 59 C32 63 30 66 28 68 L58 68 C56 66 54 63 54 59 C54 51 50 45 43 45 Z" fill="url(#cgold)"/>
+  <rect x="41" y="40" width="4" height="7" rx="2" fill="#ffe58a"/>
+  <circle cx="43" cy="71" r="3.6" fill="url(#cgold)"/>
+  <path d="M12 12 L30 12" stroke="#fff" stroke-width="2" opacity=".35" stroke-linecap="round"/>
+</svg>

@@ -3,7 +3,8 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var HC = window.HGCore, AU = window.HGAudio, NET = window.HGNet, AI = window.HGAI;
-  var FRUIT_IMG = ['fruit_banana.png', 'fruit_strawberry.png', 'fruit_lime.png', 'fruit_plum.png'];
+  var FRUIT_IMG = ['fruit_banana.svg', 'fruit_strawberry.svg', 'fruit_lime.svg', 'fruit_plum.svg'];
+  var FRUIT_COLOR = ['#e59a05', '#e03152', '#49a82e', '#7a3fd0'];
   var FRUIT_KO = ['바나나', '딸기', '라임', '자두'];
 
   var app = {
@@ -26,7 +27,8 @@
     lastPongAt: 0,
     predicted: null,   // {epoch}
     sound: true,
-    lockShown: 0
+    lockShown: 0,
+    fbMode: 'flip'     // 'flip' | 'bell' (5 공개 순간 플립 자리가 종 버튼으로 바뀐다)
   };
 
   // ───────────────────────── 유틸 ─────────────────────────
@@ -360,8 +362,9 @@
   function renderCardSlot(p, card, animate) {
     var el = p === app.me ? $('card-bot') : $('card-top');
     if (!el) return;
-    if (!card) { el.classList.add('empty'); el.classList.remove('snap'); el.innerHTML = ''; return; }
+    if (!card) { el.classList.add('empty'); el.classList.remove('snap', 'is5'); el.style.removeProperty('--fc'); el.innerHTML = ''; return; }
     el.classList.remove('empty');
+    el.style.setProperty('--fc', FRUIT_COLOR[card.f] || '#e8c890');
     var html = '<div class="card-face count-' + card.n + '">';
     for (var i = 0; i < card.n; i++) html += '<img class="pip" src="assets/' + FRUIT_IMG[card.f] + '" alt="">';
     html += '</div>';
@@ -406,9 +409,32 @@
     var lc = v.lc;
     var hot = liveSum().five && v.phase === 'playing' && !(lc && lc.stage === 'window' && lc.zero !== app.me);
     $('bell').classList.toggle('glow', hot);
+    $('card-top').classList.toggle('is5', hot);
+    $('card-bot').classList.toggle('is5', hot);
     var tip = $('tip');
     tip.classList.toggle('hot', hot);
-    tip.textContent = hot ? 'NOW!! 벨 눌러라!!' : 'TAP BELL AT 5 FRUIT!';
+    tip.textContent = hot ? '지금이다!! 종 울려!!' : '같은 과일 5개면 종!';
+    refreshFlipBtn(v, hot);
+  }
+
+  // 플립 자리 = FLIP 버튼 자리. 5가 공개돼 '지금 내가 뒤집을 수 없는' 순간(반응 배틀 창·판정 중·상대 차례)엔
+  // 같은 버튼이 종 버튼(BELL!)으로 바뀌어, 손을 옮기지 않고 바로 칠 수 있다. 판정은 종과 완전히 같은 onBellPress.
+  function flipBellMode(v, hot) {
+    if (!v || !hot) return false;
+    var lc = v.lc;
+    if (lc && lc.stage === 'window' && lc.zero !== app.me) return false; // 내가 칠 수 없는 창
+    return !canIFlip(v);
+  }
+  function refreshFlipBtn(v, hot) {
+    var fb = $('btn-flip'); if (!fb || !v) return;
+    if (hot == null) hot = $('bell').classList.contains('glow');
+    var mode = flipBellMode(v, hot);
+    var ready = mode ? false : canIFlip(v);
+    fb.classList.toggle('bellmode', mode);
+    fb.classList.toggle('ready', ready);
+    fb.classList.toggle('wait', !mode && !ready);
+    fb.setAttribute('aria-label', mode ? '종 치기 (BELL)' : '카드 뒤집기 (FLIP)');
+    app.fbMode = mode ? 'bell' : 'flip';
   }
 
   function renderChrome(v) {
@@ -419,10 +445,10 @@
     $('deck').classList.toggle('empty-deck', v.deckN[me] === 0);
     // 하트
     var oh = $('opp-hearts'); oh.innerHTML = '';
-    for (var i = 0; i < v.hearts[op]; i++) oh.innerHTML += '<img src="assets/heart.png" alt="">';
+    for (var i = 0; i < v.hearts[op]; i++) oh.innerHTML += '<img src="assets/heart.svg" alt="">';
     $('opp-hearts-n').textContent = 'x' + v.hearts[op];
     var mh = $('me-hearts'); mh.innerHTML = '';
-    for (var j = 0; j < v.hearts[me]; j++) mh.innerHTML += '<img src="assets/heart.png" alt="">';
+    for (var j = 0; j < v.hearts[me]; j++) mh.innerHTML += '<img src="assets/heart.svg" alt="">';
     // 상태 점 / 핑
     var st = $('opp-status');
     if (app.mode === 'ai') { st.textContent = '● BOT ' + AI.DIFF[app.diff].name; st.classList.remove('off'); }
@@ -449,13 +475,7 @@
     } else {
       chip.textContent = 'CHIPPY…'; chip.className = 'turn-chip opp';
     }
-    // FLIP 버튼
-    var fb = $('btn-flip');
-    var ready = canIFlip(v);
-    fb.classList.toggle('ready', ready);
-    fb.classList.toggle('wait', !ready);
-    fb.textContent = ready ? 'FLIP' : (v.phase === 'over' ? '—' : 'FLIP');
-    // 벨 글로우 / 합 5 표시 (공개된 카드 기준)
+    // FLIP 버튼(5 공개 시 BELL로 전환) + 벨 글로우 / 합 5 표시 (공개된 카드 기준)
     updateHotUI();
     renderDynamic();
   }
@@ -475,12 +495,14 @@
       bell.classList.remove('locked');
       lockEl.classList.add('hidden');
     }
-    // 반응 배틀 창(5 공개 직후)이 끝나면 FLIP 버튼·턴 칩 갱신
+    // 반응 배틀 창(5 공개 직후)이 끝나거나 5가 보이는 동안 FLIP↔BELL 전환·턴 칩 갱신
     if (v.phase === 'playing') {
-      var readyNow = canIFlip(v);
+      var hotNow = $('bell').classList.contains('glow');
+      var wantMode = flipBellMode(v, hotNow) ? 'bell' : 'flip';
+      var readyNow = wantMode === 'flip' && canIFlip(v);
       var fb = $('btn-flip');
-      if (fb.classList.contains('ready') !== readyNow) {
-        fb.classList.toggle('ready', readyNow); fb.classList.toggle('wait', !readyNow);
+      if (app.fbMode !== wantMode || fb.classList.contains('ready') !== readyNow) {
+        refreshFlipBtn(v, hotNow);
         var chip = $('turn-chip');
         var lc2 = v.lc;
         if (lc2 && lc2.stage === 'window') { /* 유지 */ }
@@ -638,8 +660,8 @@
     // 하트
     var rh = $('res-hearts');
     var h = '';
-    h += '<span class="rh">YOU '; for (var i = 0; i < v.hearts[me]; i++) h += '<img src="assets/heart.png" alt="">'; h += '</span>';
-    h += '<span class="rh">CHIPPY '; for (var j = 0; j < v.hearts[op]; j++) h += '<img src="assets/heart.png" alt="">'; h += '</span>';
+    h += '<span class="rh"><span class="rl">YOU</span>'; for (var i = 0; i < v.hearts[me]; i++) h += '<img src="assets/heart.svg" alt="">'; h += '</span>';
+    h += '<span class="rh"><span class="rl">CHIPPY</span>'; for (var j = 0; j < v.hearts[op]; j++) h += '<img src="assets/heart.svg" alt="">'; h += '</span>';
     rh.innerHTML = h;
     // 지표
     var st = v.stats;
@@ -690,6 +712,8 @@
     AU.unlock();
     var v = app.view;
     if (!v || v.phase !== 'playing' || app.screen !== 'game') return;
+    // 5 공개 순간에는 플립 자리가 종 버튼 → 종과 똑같이 onBellPress로 판정
+    if (app.fbMode === 'bell' || $('btn-flip').classList.contains('bellmode')) { onBellPress(); return; }
     if (!canIFlip(v)) { AU.buzz(); shake($('btn-flip')); return; }
     AU.ui();
     if (app.mode === 'guest') app.net.sendToHost({ t: 'flip' });
@@ -796,6 +820,8 @@
 
     bindPress($('bell'), onBellPress);
     bindPress($('btn-flip'), onFlipPress);
+    // 플립 자리(카드가 뒤집히는 상·하단 슬롯)를 눌러도 종이 울린다
+    Array.prototype.forEach.call(document.querySelectorAll('.slot'), function (sl) { bindPress(sl, onBellPress); });
     $('btn-again').addEventListener('click', onRematch);
     $('btn-leave').addEventListener('click', onLeave);
     $('btn-conn-leave').addEventListener('click', function () {
