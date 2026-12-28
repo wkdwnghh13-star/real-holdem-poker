@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MICROVERSE — 마지막 인간의 미생물 왕국</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="mode-title">
+<canvas id="scene"></canvas>
+<div id="ui">
+  <!-- ══════════════ 타이틀 ══════════════ -->
+  <section id="title">
+    <div class="title-inner">
+      <div class="title-kicker">CHAPTER I · 이끼 숲</div>
+      <h1 class="logo">MICROVERSE</h1>
+      <div class="logo-rule"></div>
+      <div class="logo-sub">마지막 인간의 미생물 왕국</div>
+      <p class="tagline">문명이 떠난 뒤, 인간은 풀잎 하나만 한 존재가 되었다.<br>이슬은 호수요, 버섯 아래는 동굴이며, 개미는 포식자다.</p>
+      <button id="startBtn" type="button">탐험 시작</button>
+      <div class="controls-grid">
+        <div><b>W A S D</b><span>이동</span></div>
+        <div><b>마우스 / 드래그</b><span>시점</span></div>
+        <div><b>Shift</b><span>달리기</span></div>
+        <div><b>Space</b><span>점프</span></div>
+        <div><b>E</b><span>채집 · 조사</span></div>
+        <div><b>I / Tab</b><span>인벤토리 · 도감</span></div>
+        <div><b>N</b><span>낮 / 밤</span></div>
+        <div><b>M</b><span>소리 켜기/끄기</span></div>
+      </div>
+      <div class="title-foot">1차 프로토타입 v1.0 — 첫 지역 '이끼 숲' · WebGL(Three.js) 실시간 렌더</div>
+    </div>
+  </section>
+
+  <!-- ══════════════ HUD ══════════════ -->
+  <div id="hud" class="hidden">
+    <div class="hud-tl">
+      <div class="brand">MICROVERSE <span>· 이끼 숲</span></div>
+      <div class="status-row">
+        <span id="timeIcon" class="time-icon">☀</span>
+        <span id="timeTxt">16:20 · 황금빛 오후</span>
+      </div>
+      <div class="cnt-row">
+        <span class="cnt"><i>도감</i> <b id="codexTxt">0/11</b></span>
+        <span class="cnt"><i>문명의 흔적</i> <b id="relicTxt">0/2</b></span>
+      </div>
+    </div>
+
+    <div class="hud-bars">
+      <div class="bar-row hp"><span class="bar-lbl">체력</span><div class="bar"><i id="hpFill"></i></div><span class="bar-val" id="hpTxt">100</span></div>
+      <div class="bar-row hunger"><span class="bar-lbl">허기</span><div class="bar"><i id="hungerFill"></i></div><span class="bar-val" id="hungerTxt">100</span></div>
+      <div class="bar-row thirst"><span class="bar-lbl">수분</span><div class="bar"><i id="thirstFill"></i></div><span class="bar-val" id="thirstTxt">100</span></div>
+      <div class="bar-row stamina"><span class="bar-lbl">기력</span><div class="bar"><i id="staminaFill"></i></div><span class="bar-val" id="staminaTxt">100</span></div>
+    </div>
+
+    <div class="hud-tr">
+      <div id="miniBag"></div>
+      <div class="bag-hint">I 인벤토리</div>
+    </div>
+
+    <div id="warn" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+
+    <div id="prompt" class="hidden"><span class="key">E</span><span id="promptTxt"></span></div>
+
+    <div id="banner" class="hidden">
+      <div class="banner-k">✦ 인간 문명의 흔적 ✦</div>
+      <div class="banner-t" id="bannerT"></div>
+      <div class="banner-s" id="bannerS"></div>
+    </div>
+
+    <div id="hint">WASD 이동 · Shift 달리기 · Space 점프 · E 채집 · I 인벤토리 · N 낮/밤 · M 소리</div>
+  </div>
+
+  <!-- ══════════════ 인벤토리 ══════════════ -->
+  <section id="inventory" class="hidden">
+    <div class="inv-panel">
+      <div class="inv-head">
+        <div><b>인벤토리</b> <span class="inv-sub">채집물을 먹어 허기·수분을 회복하세요</span></div>
+        <button id="invClose" type="button">✕ 닫기</button>
+      </div>
+      <div class="inv-cols">
+        <div class="inv-left">
+          <div class="inv-h">채집물</div>
+          <div id="invList"></div>
+        </div>
+        <div class="inv-right">
+          <div class="inv-h">도감 <span id="invCodexCnt">0 / 11</span></div>
+          <div id="codexList"></div>
+          <div class="inv-h" style="margin-top:14px">문명의 흔적</div>
+          <div id="relicList"></div>
+        </div>
+      </div>
+      <div class="inv-foot">숫자키 1–6: 해당 채집물 먹기 · I / Tab / Esc: 닫기</div>
+    </div>
+  </section>
+
+  <div id="respawn" class="hidden"><div class="respawn-box"><div class="respawn-t">쓰러졌습니다</div><div class="respawn-s">이끼 둥지에서 다시 일어났습니다…</div></div></div>
+  <div id="lowHp"></div>
+  <div id="fade"></div>
+  <div id="cineTitle">
+    <div class="ct-logo">MICROVERSE</div>
+    <div class="ct-rule"></div>
+    <div class="ct-sub">마지막 인간의 미생물 왕국</div>
+    <div class="ct-chap">CHAPTER I — 이끼 숲</div>
+  </div>
+  <div id="loading">이끼 숲을 불러오는 중…</div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/postprocessing/EffectComposer.js"></script>
+<script src="vendor/postprocessing/RenderPass.js"></script>
+<script src="vendor/postprocessing/ShaderPass.js"></script>
+<script src="vendor/postprocessing/MaskPass.js"></script>
+<script src="vendor/shaders/CopyShader.js"></script>
+<script src="vendor/shaders/LuminosityHighPassShader.js"></script>
+<script src="vendor/postprocessing/UnrealBloomPass.js"></script>
+<script src="js/textures.js"></script>
+<script src="js/world.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
