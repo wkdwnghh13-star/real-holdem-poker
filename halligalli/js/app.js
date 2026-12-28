@@ -305,8 +305,17 @@
   function setWaitStatus(t) { $('wait-status').textContent = t; }
 
   // ───────────────────────── 뷰 적용 / 렌더 ─────────────────────────
+  // 화면 버전 비교: (세트 roundNo, 판 비움 epoch, 플립 seq) 순서. 이보다 '옛' 뷰는 늦게 도착한 sync로 보고 버린다.
+  function viewAtLeast(view, cur) {
+    if (!cur) return true;
+    if (view.roundNo !== cur.roundNo) return view.roundNo > cur.roundNo;
+    if (view.epoch !== cur.epoch) return view.epoch > cur.epoch;
+    return view.seq >= cur.seq;
+  }
+
   function applyView(view, evs, eventsDone) {
     if (!view) return;
+    if (!viewAtLeast(view, app.view)) return;   // 순서가 뒤바뀌어 늦게 도착한 옛 sync는 최신 화면을 되돌리지 않는다
     if (!eventsDone) handleEvents(evs || []);
     app.view = view;
     scheduleFlip(view);
