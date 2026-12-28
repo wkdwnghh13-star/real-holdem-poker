@@ -255,6 +255,28 @@
     return tex(c);
   }
 
+  /* ─────────── 버섯 아가미 텍스처 (방사형 주름) ─────────── */
+  function makeGills() {
+    var S = 512, c = mkCanvas(S, S), x = c.getContext('2d');
+    x.fillStyle = '#b8a888'; x.fillRect(0, 0, S, S);
+    /* 중심에서 바깥으로 방사하는 주름: 위에서 본 원판 */
+    x.translate(S / 2, S / 2);
+    for (var i = 0; i < 150; i++) {
+      var a = (i / 150) * Math.PI * 2 + (i % 3) * 0.004;
+      var wdt = (i % 4 === 0) ? 3.2 : 1.6;
+      x.strokeStyle = (i % 2) ? 'rgba(70,55,35,.55)' : 'rgba(245,238,215,.5)';
+      x.lineWidth = wdt;
+      x.beginPath(); x.moveTo(Math.cos(a) * S * 0.10, Math.sin(a) * S * 0.10);
+      x.lineTo(Math.cos(a) * S * 0.5, Math.sin(a) * S * 0.5); x.stroke();
+    }
+    var g = x.createRadialGradient(0, 0, S * 0.05, 0, 0, S * 0.5);
+    g.addColorStop(0, 'rgba(240,225,190,.35)'); g.addColorStop(0.7, 'rgba(150,130,95,0)'); g.addColorStop(1, 'rgba(30,20,10,.4)');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, S * 0.5, 0, Math.PI * 2); x.fill();
+    var t = tex(c);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  }
+
   var cache = null;
   MV.getTextures = function () {
     if (cache) return cache;
@@ -268,10 +290,109 @@
       glow: makeGlow(),
       glass: makeGlass(),
       toy: makeToy(),
-      woodCut: makeWoodCut()
+      woodCut: makeWoodCut(),
+      gills: makeGills()
     };
     return cache;
   };
+
+  /* ═══════════ AI 실사 텍스처 (assets/tex/*.jpg — 알베도/노멀/러프니스/발광) ═══════════ */
+  var AI_ROOT = 'assets/tex/';
+  MV.aiTex = {};
+  MV._aiWaiters = [];
+  MV.aiLoaded = false;
+  MV.AI_KEYS = {
+    moss: { glow: false }, bark: { glow: false }, rock: { glow: false }, stem: { glow: false },
+    chitin: { glow: false }, leaf: { glow: false }, cap0: { glow: true }, cap1: { glow: true }, cap2: { glow: true }
+  };
+  function aiLoadOne(loader, url, srgb, cb) {
+    loader.load(url, function (t) {
+      t.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      cb(t);
+    }, undefined, function () { cb(null); });
+  }
+  function aiFlush(key) {
+    for (var i = 0; i < MV._aiWaiters.length; i++) {
+      var w = MV._aiWaiters[i];
+      if (w.key === key && !w.applied) {
+        w.applied = true;
+        try { w.fn(MV.aiTex[key]); } catch (e) { console.warn('aiTex apply failed', key, e); }
+      }
+    }
+  }
+  MV.onAITex = function (key, fn) {
+    var rec = MV.aiTex[key];
+    if (rec && rec.ready) { try { fn(rec); } catch (e) { console.warn(e); } return; }
+    MV._aiWaiters.push({ key: key, fn: fn, applied: !!(rec && rec.ready) });
+  };
+  MV.aiRepeat = function (t, rx, ry, rot) {
+    var c = t.clone();
+    c.needsUpdate = true;
+    c.wrapS = c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(rx, ry === undefined ? rx : ry);
+    if (rot) { c.rotation = rot; }
+    return c;
+  };
+  /* 재질에 AI 텍스처 적용(알베도·노멀·러프니스·발광). opt: {repeat, normalScale, rough(false|true), roughMul, color, glow} */
+  MV.applyAI = function (mat, key, opt) {
+    opt = opt || {};
+    MV.onAITex(key, function (t) {
+      if (!t.ready) return;
+      var rp = opt.repeat, rx, ry;
+      if (typeof rp === 'number') { rx = ry = rp; }
+      else if (rp && rp.length) { rx = rp[0]; ry = rp[1]; }
+      else if (mat.map && mat.map.repeat) { rx = mat.map.repeat.x; ry = mat.map.repeat.y; }
+      else { rx = ry = 1; }
+      var rot = opt.rotation || (mat.map && mat.map.rotation) || 0;
+      var ns = opt.normalScale === undefined ? 1.0 : opt.normalScale;
+      mat.map = MV.aiRepeat(t.albedo, rx, ry, rot);
+      if (t.normal) { mat.normalMap = MV.aiRepeat(t.normal, rx, ry, rot); mat.normalScale.set(ns, ns); }
+      if (t.rough && opt.rough !== false) { mat.roughnessMap = MV.aiRepeat(t.rough, rx, ry, rot); mat.roughness = opt.roughMul === undefined ? 1.0 : opt.roughMul; }
+      if (t.glow && opt.glow) mat.emissiveMap = MV.aiRepeat(t.glow, rx, ry, rot);
+      if (opt.color !== undefined && opt.color !== null) mat.color.set(opt.color);
+      if (mat.envMapIntensity !== undefined) mat.envMapIntensity = opt.envI === undefined ? 0.6 : opt.envI;
+      mat.needsUpdate = true;
+    });
+  };
+  MV.loadAITextures = function (done) {
+    var loader = new THREE.TextureLoader();
+    /* file:// (더블클릭 실행)에서도 이미지가 차단되지 않도록 crossorigin 을 요구하지 않음 */
+    if (loader.setCrossOrigin) loader.setCrossOrigin('');
+    var keys = Object.keys(MV.AI_KEYS);
+    var total = 0, doneCount = 0, finished = false;
+    function texUrl(name) {
+      /* file:// (더블클릭 실행)에서는 로컬 이미지가 taint 되므로 미리 묶어 둔 data URL 사용 */
+      if (location.protocol === 'file:' && window.MV_TEXDATA && window.MV_TEXDATA[name]) return window.MV_TEXDATA[name];
+      return AI_ROOT + name + '.jpg';
+    }
+    function tick() {
+      doneCount++;
+      if (doneCount >= total && !finished) {
+        finished = true;
+        MV.aiLoaded = true;
+        keys.forEach(aiFlush);
+        if (done) done();
+      }
+    }
+    keys.forEach(function (k) {
+      var def = MV.AI_KEYS[k];
+      var rec = MV.aiTex[k] = { ready: false, albedo: null, normal: null, rough: null, glow: null };
+      var mate = ['albedo', 'normal', 'rough'].concat(def.glow ? ['glow'] : []);
+      var left = mate.length;
+      function one() { if (--left === 0) { rec.ready = !!(rec.albedo && rec.normal); if (rec.ready) aiFlush(k); } }
+      total += mate.length;
+      aiLoadOne(loader, texUrl(k + '_albedo'), true, function (t) { rec.albedo = t; one(); tick(); });
+      aiLoadOne(loader, texUrl(k + '_normal'), false, function (t) { rec.normal = t; one(); tick(); });
+      aiLoadOne(loader, texUrl(k + '_rough'), false, function (t) { rec.rough = t; one(); tick(); });
+      if (def.glow) aiLoadOne(loader, texUrl(k + '_glow'), true, function (t) { rec.glow = t; one(); tick(); });
+    });
+  };
+
   MV.rng = rng;
   MV.hexToRgb = hexToRgb;
 })();

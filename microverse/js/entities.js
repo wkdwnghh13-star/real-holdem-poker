@@ -105,8 +105,11 @@
   /* ─────────── 개미 (로컬 +z가 머리쪽) ─────────── */
   MV.createAnt = function (scene, S, tint) {
     var g = new THREE.Group();
-    var chitin = std(tint || 0x2a1810, 0.3, 0.35, 0x1c0d05, 0.25);
-    var chitin2 = std(0x1c110b, 0.38, 0.3, 0x120804, 0.2);
+    /* AI 키틴질 텍스처(알베도+노멀+러프니스): 광택 있는 적갈색 갑각 */
+    var chitin = new THREE.MeshStandardMaterial({ color: 0x6a442c, roughness: 0.42, metalness: 0.12, envMapIntensity: 1.25 });
+    var chitin2 = new THREE.MeshStandardMaterial({ color: 0x4e3220, roughness: 0.5, metalness: 0.1, envMapIntensity: 1.15 });
+    MV.applyAI(chitin, 'chitin', { repeat: [1.1, 0.9], normalScale: 0.85, roughMul: 1.25, color: 0xc79a78, envI: 0.32 });
+    MV.applyAI(chitin2, 'chitin', { repeat: [1.0, 1.4], normalScale: 0.8, roughMul: 1.4, color: 0x8a6a52, envI: 0.28 });
     var eye = std(0x050505, 0.1, 0.6, 0x224455, 0.6);
     var model = new THREE.Group(); g.add(model);
 
@@ -147,18 +150,27 @@
     for (var i = 0; i < 6; i++) {
       var s = i < 3 ? 1 : -1, k = i % 3;
       var hip = new THREE.Group(); hip.position.set(s * 0.23, 0.42, zs[k]); model.add(hip);
-      var upper = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 0.52, 6), chitin2);
-      upper.position.y = -0.26; upper.castShadow = true; hip.add(upper);
-      var knee = new THREE.Group(); knee.position.y = -0.52; hip.add(knee);
-      var lower = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, 0.64, 6), chitin2);
-      lower.position.y = -0.32; lower.castShadow = true; knee.add(lower);
-      var foot = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.1, 5), chitin2);
-      foot.rotation.x = PI; foot.position.y = -0.67; knee.add(foot);
+      var upper = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.042, 0.60, 7), chitin2);
+      upper.position.y = -0.30; upper.castShadow = true; hip.add(upper);
+      var knee = new THREE.Group(); knee.position.y = -0.60; hip.add(knee);
+      var lower = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.030, 0.74, 7), chitin2);
+      lower.position.y = -0.37; lower.castShadow = true; knee.add(lower);
+      var foot = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.10, 5), chitin2);
+      foot.rotation.x = PI; foot.position.y = -0.78; knee.add(foot);
       hip.rotation.z = s * 1.0;
       knee.rotation.z = s * -0.42;
       legs.push({ hip: hip, knee: knee, side: s, phase: (i === 0 || i === 3 || i === 4) ? 0 : PI, baseKnee: s * -0.42 });
     }
     g.scale.setScalar(S);
+    /* 접지 그림자(발밑 소프트 블롭) */
+    if (MV.shadowTex) {
+      var shMat = new THREE.MeshBasicMaterial({ map: MV.shadowTex, transparent: true, opacity: 0.5, depthWrite: false, color: 0x000000 });
+      var sh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.5), shMat);
+      sh.rotation.x = -PI / 2;
+      sh.position.set(0, -0.42, -0.12);
+      sh.renderOrder = 1;
+      g.add(sh);
+    }
     scene.add(g);
     var api = {
       group: g, model: model, S: S, legs: legs, antennae: ants, mandibles: mands,
