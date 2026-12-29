@@ -373,8 +373,8 @@
       mesh.castShadow = false; g.add(mesh);
       var core = new THREE.Mesh(new THREE.SphereGeometry(0.15 * ps, 10, 8), new THREE.MeshBasicMaterial({ color: C('#ffffff'), toneMapped: false }));
       g.add(core);
-      var sprMat = new THREE.SpriteMaterial({ map: glowTex, color: C(type.tint), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-      var spr = new THREE.Sprite(sprMat); spr.scale.set(1.9, 1.9, 1); g.add(spr);
+      var sprMat = new THREE.SpriteMaterial({ map: glowTex, color: C(type.tint), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      var spr = new THREE.Sprite(sprMat); spr.scale.set(1.45, 1.45, 1); g.add(spr);
       scene.add(g);
       pickups.push({ i: i, type: P.type, x: px, y: py, z: pz, group: g, mesh: mesh, collected: false });
     });
