@@ -1,8 +1,9 @@
-/* MICROVERSE v0.8.1 — 임시 웹 플레이 테스트판 (WebGL / three r128) · v3: 교체 가능한 탐험가 캐릭터(player 블록)
+/* MICROVERSE v0.8.2 — 임시 웹 플레이 테스트판 (WebGL / three r128) · v4: Traveler (리깅 + Idle/Walk/Run/Jump)
    Honest WebGL playtest build: NOT an Unreal Engine 5.9 render.
-   World data: world_spec.json (version 0.8.1, schemaVersion 8) — single source of truth.
-   v0.8.1: world_spec.json player{characterId, characters[{id, glb, heightM, yawOffsetDeg, walkClip}]} → GLTFLoader + AnimationMixer.
-           characters[].glb 가 비어 있으면 요청 없이 26파츠 절차 탐험가(폴백) 그대로.
+   World data: world_spec.json (version 0.8.2, schemaVersion 8) — single source of truth.
+   v0.8.2: player{characterId:'traveler', characters[{id, glb, nativeHeightM, nativeCentered, clips{idle,walk,run,jump}}]}.
+           GLB 내장 4클립(30fps) + crossFade 전환 + 보폭↔속도 동기화(timeScale = 속도 / nativeSpeedMps) + 접지 그림자 블롭.
+           glb 가 비어 있으면 요청 없이 26파츠 절차 탐험가(폴백) 그대로.
    UE coordinate system: Z-up, cm. Three.js: Y-up, m.  Mapping: THREE(x, z, y) = UE(x, y, z)/100. */
 (function () {
   'use strict';
@@ -20,13 +21,14 @@
   var SAVE_KEY = 'mavor_web_save_v070';
   var RESET_CONFIRM_MS = 6000;
   var CAPSULE_HALF = 0.88, CAPSULE_RADIUS = 0.34;
-  var WALK_SPEED = 3.3, SPRINT_SPEED = 6.4, JUMP_VEL = 4.3, GRAVITY = 9.8;
+  // v0.8.2: Traveler 클립 보폭에 맞춘 이동 속도(Walk 클립 native 1.10 m/s, Run 2.10 m/s → timeScale 1.36 / 1.67)
+  var WALK_SPEED = 1.5, SPRINT_SPEED = 3.5, JUMP_VEL = 4.3, GRAVITY = 9.8;
   var EYE_HEIGHT = 1.55; // camera focus height above capsule centre is 0 (UE boom attaches to capsule)
   var CAM_DIST = 4.0, CAM_FOV = 70;
 
   var spec = null, scene, camera, renderer, sun, hemi, fill, skyMesh, skyUniforms, glowTex, barkTex, groundTex;
   var hills = [], mCaps = [], trunks = [], mushrooms = [], glowLights = [], glowSprites = [], pickups = [], plants = [];
-  var charRig = null, ant = null, customChar = null;
+  var charRig = null, ant = null, customChar = null, shadowBlob = null;
   var ready = false, started = false, paused = false, menuOpen = false, menuSel = 0, resetConfirmTime = -1e9, menuMsgTimer = 0;
   var lastFrame = 0, autosaveAcc = 0, hudCache = {};
   var keys = {}, jumpQueued = false, sprintToggle = false;
@@ -653,7 +655,7 @@
       for (var j = 0; j < arr.length; j++) {
         var p = arr[j];
         dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(0, p.ry || 0, 0);
+        dummy.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0);
         dummy.scale.setScalar(p.s);
         dummy.updateMatrix(); im.setMatrixAt(j, dummy.matrix);
       }
@@ -760,10 +762,12 @@
     placeInstances('rock_moss_set_02', rocks2.map(function (p) { return { x: p.x, y: -0.18 * p.s, z: p.y, ry: p.ry, s: p.s }; }), { rng: rng, castShadow: true, maxTris: 10000 });
 
     // deadfall logs — real CC0 scan (4.05 m long at s=1)
+    // v0.8.2 접지 수정: 스캔 원본은 한쪽 뿌리 끝(모델 x≈-1.5)만 바닥이고 몸통 밑면이 y=0.05~0.23 떠 있다 → rz=-9° 로 기울여 밑면을 수평에 가깝게,
+    //   yOff = 0.02 - 0.142*s 로 하면 몸통 밑면(하위 15%)이 지면에 묻히며 딱 붙는다(기존 y=0.05 는 통나무 전체가 0.3~0.6m 공중에 떠 있었다).
     var logs = [
-      { x: -31, y: 0.8, s: 2.7, ry: 1.35 }
+      { x: -31, y: 0.8, s: 2.7, ry: 1.35, rz: -0.157, yOff: 0.02 - 0.142 * 2.7 }
     ];
-    placeInstances('dead_tree_trunk_02', logs.map(function (p) { return { x: p.x, y: 0.05, z: p.y, ry: p.ry, s: p.s }; }), { rng: rng, castShadow: true });
+    placeInstances('dead_tree_trunk_02', logs.map(function (p) { return { x: p.x, y: p.yOff, z: p.y, ry: p.ry, rz: p.rz, s: p.s }; }), { rng: rng, castShadow: true });
 
     // tree stump
     placeInstances('tree_stump_01', [{ x: -15.5, y: -0.08, z: -7.5, ry: 0.7, s: 3.0 }], { rng: rng, castShadow: true });
@@ -903,11 +907,14 @@
     applyLantern();
   }
 
-  /* ══════════════════════ v0.8.1: custom character (world_spec.json player) ══════════════════════
+  /* ══════════════════════ v0.8.2: custom character (world_spec.json player) ══════════════════════
      characterId → characters[] 항목. characters[].glb 가 비어 있으면(파일 없음) 요청조차 하지 않고
      26파츠 절차 탐험가(폴백)를 그대로 쓴다 — 404·콘솔 에러 없음.
-     glb 가 있으면 GLTFLoader 로 읽어 26파츠를 숨기고 그 메시 + 걷기 클립(AnimationMixer)으로 바꾼다.
-     키 heightM 로 균일 스케일(발바닥 = 캡슐 바닥), yawOffsetDeg 만큼 Y 회전, 배속은 이동 속도에 연동. */
+     glb 가 있으면 GLTFLoader 로 읽어 26파츠를 숨기고 리깅 GLB + 4클립(Idle/Walk/Run/Jump, 30fps·내장)으로 바꾼다.
+     · 접지: GLB 는 발바닥 y=0 · 몸통 가운데 정렬(nativeCentered) · 키 nativeHeightM → wrap 을 캡슐 바닥(-CAPSULE_HALF)에.
+            각 클립은 베이크 시 접지 보정(지지 발 y=0.000)이 들어가 있어 정지/걷기/뛰기 모두 발이 바닥에 붙는다.
+     · 보폭↔속도: 클립의 nativeSpeedMps(접지 발이 미끄러지지 않는 속도) 로 timeScale = 현재 속도 / nativeSpeedMps.
+     · 전환: crossFade 0.10~0.16s. 공중: Jump 를 apexStart(0.40s)에서 멈춰 정점 자세 유지 → 착지 순간 landTime(0.44s)부터 스쿼시 재생. */
   function characterSpec() {
     var P = spec && spec.player;
     if (!P) return null;
@@ -921,18 +928,19 @@
     var cs = characterSpec();
     if (!cs || !cs.id || cs.id.toLowerCase() === 'procedural') return ' · 캐릭터: 26파츠 절차(지정)';
     if (!cs.glb) return ' · 캐릭터: 26파츠 절차 폴백 (' + cs.id + ' GLB 파일 없음)';
-    return ' · 캐릭터: ' + cs.id + ' GLB';
+    var cl = (cs.entry && cs.entry.clips) || {};
+    var names = []; for (var k in cl) names.push(cl[k].name || k);
+    return ' · 캐릭터: ' + cs.id + (names.length ? ' (' + names.join('/') + ')' : '');
   }
   function loadCustomCharacter() {
     var cs = characterSpec();
     var P = (spec && spec.player) || {};
-    customChar = { id: cs ? cs.id : '', mode: 'procedural', status: 'procedural', url: '', clip: '', tris: 0, rate: 0, playRateAtWalkSpeed: P.walkPlayRateAtWalkSpeed || 1 };
+    customChar = { id: cs ? cs.id : '', mode: 'procedural', status: 'procedural', url: '', clip: '', clips: [], tris: 0, rate: 0, state: '', actions: null, mixer: null };
     if (!cs) return;
     if (!cs.id || cs.id.toLowerCase() === 'procedural') return;
     if (!cs.glb) { customChar.status = 'awaiting_glb_file'; return; }   // glb 경로 비어 있음 → 요청 없음 → 26파츠 폴백
     var E = cs.entry || {};
     customChar.url = cs.glb;
-    customChar.playRateAtWalkSpeed = (E.walkPlayRateAtWalkSpeed !== undefined ? E.walkPlayRateAtWalkSpeed : (P.walkPlayRateAtWalkSpeed || 1));
     customChar.status = 'loading';
     new THREE.GLTFLoader().load(cs.glb, function (g) {
       try {
@@ -941,41 +949,61 @@
         wrap.updateMatrixWorld(true);
         var bb = new THREE.Box3().setFromObject(wrap);
         var nativeH = Math.max(0.01, bb.max.y - bb.min.y);
-        var cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
-        inner.position.set(-cx, -bb.min.y, -cz);                                  // 발바닥 y=0 · 가로 가운데 정렬 (wrap 공간)
+        if (!E.nativeCentered) {                                                   // (구형 GLB) 발바닥 y=0 · 가로 가운데 정렬
+          var cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+          inner.position.set(-cx, -bb.min.y, -cz);
+        }
         var heightM = (E.heightM !== undefined ? E.heightM : (P.heightM || 1.7));
-        var sc = heightM / nativeH;                                                // 균일 스케일: 모델 키 = heightM
+        var refH = (E.nativeHeightM !== undefined ? E.nativeHeightM : nativeH);     // Traveler: 모자 꼭대기 기준 1.70m (지팡이 끝 1.83m 는 제외)
+        var sc = heightM / refH;
         wrap.scale.setScalar(sc);
-        wrap.position.set(0, -CAPSULE_HALF, 0);                                    // 캡슐 바닥에 발바닥
+        wrap.position.set(0, -CAPSULE_HALF, 0);                                    // 캡슐 바닥에 발바닥(클립의 지지 발 y=0)
         wrap.rotation.y = (E.yawOffsetDeg !== undefined ? E.yawOffsetDeg : (P.yawOffsetDeg || 0)) * DEG;
         var tris = 0;
         g.scene.traverse(function (o) {
-          if (!o.isMesh) return;
+          if (!o.isMesh && !o.isSkinnedMesh) return;
           o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
           if (o.geometry) tris += Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3);
           var ms = Array.isArray(o.material) ? o.material : [o.material];
-          ms.forEach(function (m) { if (!m) return; m.envMapIntensity = 0.6; if (m.map) m.map.anisotropy = 4; });
+          ms.forEach(function (m) {
+            if (!m) return; m.envMapIntensity = 0.6;
+            if (m.map) m.map.anisotropy = 4; if (m.normalMap) m.normalMap.anisotropy = 4;
+            if (m.emissiveMap) m.emissiveIntensity = 2.4;                           // Emission 맵 = 노란 눈 발광 (three r128 은 emissiveFactor 1.0 상한)
+          });
         });
         charRig.root.add(wrap);
-        var clips = g.animations || [], clip = null, i;
-        if (E.walkClip) { for (i = 0; i < clips.length; i++) if (clips[i].name === E.walkClip) clip = clips[i]; }
-        if (!clip) { for (i = 0; i < clips.length; i++) if (/walk/i.test(clips[i].name || '')) { clip = clips[i]; break; } }
-        if (!clip && clips.length) clip = clips[0];
-        var mixer = null, action = null;
-        if (clip) {
-          mixer = new THREE.AnimationMixer(g.scene);
-          action = mixer.clipAction(clip);
-          action.setLoop(THREE.LoopRepeat, Infinity);
-          action.timeScale = 0;                                                    // updateVisuals 가 속도에 맞춰 올린다
-          action.play();
+        // ── 4클립 (Idle / Walk / Run / Jump) ──
+        var byName = {};
+        (g.animations || []).forEach(function (c) { byName[c.name] = c; });
+        var mixer = new THREE.AnimationMixer(g.scene);
+        var C = (E.clips || {}), actions = {}, info = {}, names = [];
+        if (!C.idle && !C.walk && g.animations && g.animations.length) {              // (구형 GLB 폴백) 첫 클립 = 걷기
+          for (var q0 = 0; q0 < g.animations.length; q0++) if (/walk/i.test(g.animations[q0].name || '')) { C = { walk: { name: g.animations[q0].name } }; break; }
+          if (!C.walk) C = { walk: { name: g.animations[0].name } };
         }
-        // 26파츠 절차 몸 숨기기 — 랜턴 조명(charRig.lanternLight)은 켜 둔 채 몸통 오른쪽 허리 높이로 옮긴다
+        for (var key in C) {
+          var ci = C[key], clip = byName[ci.name] || null;
+          if (!clip) { for (var qn in byName) if (qn.toLowerCase() === String(ci.name).toLowerCase()) clip = byName[qn]; }
+          if (!clip) continue;
+          var act = mixer.clipAction(clip);
+          if (ci.loop === false) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; }
+          else act.setLoop(THREE.LoopRepeat, Infinity);
+          actions[key] = act; info[key] = ci;
+          names.push(key + ':' + clip.name + '(' + clip.duration.toFixed(2) + 's)');
+        }
+        // 26파츠 절차 몸 숨기기 — 랜턴 조명(charRig.lanternLight)은 켜 둔 채 몸통 허리 높이로 옮긴다
         for (var k in charRig.parts) if (charRig.parts[k]) charRig.parts[k].visible = false;
         if (charRig.lanternSprite) charRig.lanternSprite.visible = false;
         if (charRig.lanternLight) charRig.lanternLight.position.set(0, 0.15, 0.1);
-        customChar.mode = 'custom'; customChar.status = 'loaded'; customChar.wrap = wrap; customChar.mixer = mixer; customChar.action = action;
-        customChar.clip = clip ? clip.name : ''; customChar.tris = tris; customChar.scale = sc; customChar.heightM = heightM; customChar.nativeHeight = nativeH;
-        if (window.console && console.info) console.info('MICROVERSE Character: custom mesh loaded (' + cs.glb + ', ' + cs.id + ', ' + tris + ' tris, clip ' + (clip ? clip.name : 'NONE') + ', scale ' + sc.toFixed(3) + ')');
+        customChar.mode = 'custom'; customChar.status = 'loaded'; customChar.wrap = wrap; customChar.mixer = mixer;
+        customChar.actions = actions; customChar.clipInfo = info; customChar.clips = names;
+        customChar.tris = tris; customChar.scale = sc; customChar.heightM = heightM; customChar.nativeHeightM = refH;
+        customChar.fadeSec = (E.fadeSeconds !== undefined ? E.fadeSeconds : 0.15);
+        customChar.wasGrounded = state ? state.grounded : true; customChar.jumpHolding = false; customChar.jumpRecover = false; customChar.rate = 1;
+        var firstKey = actions.idle ? 'idle' : (actions.walk ? 'walk' : (Object.keys(actions)[0] || ''));
+        if (firstKey) { var fa = actions[firstKey]; fa.reset(); fa.setEffectiveWeight(1); fa.play(); customChar.state = firstKey; }
+        customChar.clip = names.join(' ');
+        if (window.console && console.info) console.info('MICROVERSE Character: custom mesh loaded (' + cs.glb + ', ' + cs.id + ', ' + tris + ' tris, clips ' + names.join(' ') + ', scale ' + sc.toFixed(3) + ')');
       } catch (err) {
         customChar.status = 'load_error'; customChar.error = String((err && err.message) || err);
         if (window.console && console.info) console.info('MICROVERSE Character: fallback to procedural 26-part (character load error: ' + customChar.error + ')');
@@ -984,6 +1012,91 @@
       customChar.status = 'load_failed';
       if (window.console && console.info) console.info('MICROVERSE Character: fallback to procedural 26-part (could not load ' + cs.glb + ')');
     });
+  }
+
+  /* ── v0.8.2: 상태 전환(crossFade) + 접지 그림자 ── */
+  function charFadeTo(key, dur) {
+    var cc = customChar; if (!cc || cc.mode !== 'custom' || !cc.actions) return;
+    var next = cc.actions[key]; if (!next || cc.state === key) return;
+    var prev = cc.state ? cc.actions[cc.state] : null;
+    dur = (dur === undefined ? cc.fadeSec : dur);
+    next.reset(); next.enabled = true; next.setEffectiveTimeScale(1); next.setEffectiveWeight(1); next.paused = false; next.play();
+    if (prev && prev !== next) prev.crossFadeTo(next, dur, false);
+    cc.state = key;
+  }
+  function updateCharAnim(dt) {
+    var cc = customChar;
+    if (!cc || cc.mode !== 'custom' || !cc.mixer) return;
+    var A_ = cc.actions || {}, info = cc.clipInfo || {};
+    var speed = Math.hypot(state.vel.x, state.vel.y);
+    // ── 도약 / 착지 순간 ──
+    if (cc.wasGrounded && !state.grounded) {                     // 공중으로 → Jump 시작
+      if (A_.jump) { cc.jumpHolding = false; cc.jumpRecover = false; charFadeTo('jump', 0.10); A_.jump.paused = false; A_.jump.time = 0; }
+    } else if (!cc.wasGrounded && state.grounded) {              // 착지 → 정점 자세에서 landTime(스쿼시) 으로 점프 후 재생
+      if (A_.jump && cc.state === 'jump') {
+        var ji = info.jump || {};
+        A_.jump.paused = false;
+        A_.jump.time = Math.max(A_.jump.time, (ji.landTime !== undefined ? ji.landTime : 0.44));
+        cc.jumpRecover = true; cc.jumpHolding = false;
+      }
+    }
+    cc.wasGrounded = state.grounded;
+    if (!state.grounded) {
+      if (A_.jump) {
+        var jinfo = info.jump || {}, j = A_.jump, apex = (jinfo.apexStart !== undefined ? jinfo.apexStart : 0.40);
+        if (cc.state !== 'jump') charFadeTo('jump', 0.10);
+        if (!cc.jumpHolding && j.time >= apex) { j.time = apex; j.paused = true; cc.jumpHolding = true; }   // 정점 자세 유지(상승 끝~낙하)
+      } else if (A_.idle) charFadeTo('idle', 0.12);
+    } else if (cc.jumpRecover) {
+      var jr = A_.jump;
+      if (!jr || jr.time >= jr.getClip().duration - 0.02) { cc.jumpRecover = false; cc.jumpHolding = false; }
+    }
+    if (state.grounded && !cc.jumpRecover) {
+      var key;
+      if (speed < 0.12) key = 'idle';
+      else if (state.sprinting && speed > WALK_SPEED * 1.02 && A_.run) key = 'run';
+      else key = 'walk';
+      if (key === 'idle' || !A_[key]) { if (A_.idle) charFadeTo('idle', cc.fadeSec); cc.rate = 1; }
+      else {
+        var ci = info[key] || {}, isWalk = (key === 'walk');
+        var nativeSp = (ci.nativeSpeedMps || (isWalk ? 1.10 : 2.10));
+        var target = clamp(speed / nativeSp, isWalk ? 0.55 : 0.70, isWalk ? 1.90 : 1.85);   // 보폭↔속도 동기화
+        charFadeTo(key, isWalk ? cc.fadeSec : 0.16);
+        cc.rate += (target - cc.rate) * Math.min(1, 10 * dt);
+        A_[key].setEffectiveTimeScale(cc.rate);
+      }
+    }
+    cc.mixer.update(dt);
+  }
+  function makeShadowTexture() {
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var g = c.getContext('2d');
+    var gr = g.createRadialGradient(64, 64, 3, 64, 64, 63);
+    gr.addColorStop(0.0, 'rgba(0,0,0,0.92)'); gr.addColorStop(0.42, 'rgba(0,0,0,0.62)');
+    gr.addColorStop(0.72, 'rgba(0,0,0,0.26)'); gr.addColorStop(1.0, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(c); return t;
+  }
+  function buildContactShadow() {
+    var mat = new THREE.MeshBasicMaterial({ map: makeShadowTexture(), color: 0x000000, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    m.rotation.x = -Math.PI / 2; m.renderOrder = 3; m.frustumCulled = false; m.visible = false;
+    scene.add(m);
+    shadowBlob = { mesh: m, mat: mat };
+  }
+  function updateContactShadow() {
+    if (!shadowBlob) return;
+    var cs = characterSpec(), E = (cs && cs.entry) || {}, sh = E.shadow || {};
+    var rad = (sh.radiusM !== undefined ? sh.radiusM : 0.52), base = (sh.opacity !== undefined ? sh.opacity : 0.78);
+    var feetZ = state.pos.z - CAPSULE_HALF;
+    var gz = supportZ(state.pos.x, state.pos.y, feetZ + 0.04, 0.04);
+    if (!isFinite(gz) || gz < -50) gz = 0;
+    var h = Math.max(0, feetZ - gz);
+    var k = clamp(1 - h / 2.0, 0.22, 1);                         // 점프 높이에 따라 흐려지고 작아진다
+    shadowBlob.mesh.position.set(state.pos.x, gz + 0.03, state.pos.y);
+    shadowBlob.mesh.scale.set(rad * 2 * 0.95 * (0.72 + 0.28 * k), rad * 2 * 1.25 * (0.72 + 0.28 * k), 1);
+    shadowBlob.mat.opacity = base * k;
+    shadowBlob.mesh.visible = (customChar && customChar.mode === 'custom') && (state.grounded || h < 2.0);
   }
 
   /* ══════════════════════ giant ant (13 parts) ══════════════════════ */
@@ -1158,6 +1271,8 @@
     var cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
     var wx = cy * inp.f + (-sy) * inp.r, wy = sy * inp.f + cy * inp.r;
     var speed = inp.sprint ? SPRINT_SPEED : WALK_SPEED;
+    state.sprinting = !!(inp.sprint && inp.len > 0.05);
+    state.moving = inp.len > 0.05;
     var tvx = wx * speed, tvy = wy * speed;
     var acc = state.grounded ? 13.0 : 3.6;
     var k = Math.min(1, acc * dt);
@@ -1449,11 +1564,8 @@
       var squash = 0;
       if (A.land > 0) { A.land = Math.max(0, A.land - dt); squash = A.land / 0.12; }
       if (customChar && customChar.mode === 'custom') {
-        // v0.8.1: 리깅된 GLB 활성 — 절차 피벗 애니메이션은 건너뛰고 AnimationMixer 배속만 이동 속도에 맞춘다(0 = 정지 포즈).
-        var cTarget = state.grounded ? clamp(Math.hypot(state.vel.x, state.vel.y) / WALK_SPEED, 0, 2) * (customChar.playRateAtWalkSpeed || 1) : 0;
-        customChar.rate = (customChar.rate || 0) + (cTarget - (customChar.rate || 0)) * Math.min(1, 10 * dt);
-        if (customChar.action) customChar.action.timeScale = customChar.rate;
-        if (customChar.mixer) customChar.mixer.update(dt);
+        // v0.8.2: Traveler 리깅 GLB — Idle/Walk/Run/Jump crossFade + 보폭↔속도 동기화 + 정점 유지/착지 스쿼시.
+        updateCharAnim(dt);
       } else {
         R.body.position.y = -0.02 * squash;
         var speedCm = Math.hypot(state.vel.x, state.vel.y) * 100;
@@ -1471,6 +1583,7 @@
         if (R.parts.BodyPack) R.parts.BodyPack.rotation.z = -(3 * swing * A.blend) * DEG;
       }
     }
+    updateContactShadow();
     // creek shimmer + drifting spores
     if (waterNormal) { waterNormal.offset.x = (waterNormal.offset.x + dt * 0.010) % 1; waterNormal.offset.y = (waterNormal.offset.y + dt * 0.028) % 1; }
     if (spores) updateSpores(dt);
@@ -1844,7 +1957,7 @@
       return loadAllAssets().then(function () {
         setupEnvironment();
         buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildGroundCover(); buildPickups();
-        buildCharacter(); loadCustomCharacter(); buildAnt(); buildSpores();
+        buildCharacter(); loadCustomCharacter(); buildContactShadow(); buildAnt(); buildSpores();
         state.collected = [];
         wireUI();
         applyQuality(); applyLantern(); updateSun(0); updateVisuals(0); updateHUD();
@@ -1870,8 +1983,17 @@
           get state() { return state; }, get spec() { return spec; }, get ready() { return ready; }, get started() { return started; }, get menuOpen() { return menuOpen; }, get paused() { return paused; },
           hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms,
           scene: scene, camera: camera, get charRig() { return charRig; }, asset: ASSET,
-          get customChar() { return customChar; },
-          charStatus: function () { return customChar ? { id: customChar.id, mode: customChar.mode, status: customChar.status, url: customChar.url, clip: customChar.clip, tris: customChar.tris || 0, rate: customChar.rate || 0, scale: customChar.scale || 0, heightM: customChar.heightM || 0 } : null; },
+          get customChar() { return customChar; }, get shadowBlob() { return shadowBlob; },
+          charStatus: function () {
+            if (!customChar) return null;
+            var cur = (customChar.actions && customChar.state) ? customChar.actions[customChar.state] : null;
+            var info = (customChar.clipInfo || {})[customChar.state] || {};
+            return { id: customChar.id, mode: customChar.mode, status: customChar.status, url: customChar.url, clip: customChar.clip, clips: customChar.clips || [],
+              state: customChar.state || '', stateClip: info.name || '', time: cur ? +cur.time.toFixed(3) : 0, duration: cur ? +cur.getClip().duration.toFixed(3) : 0,
+              rate: +(customChar.rate || 0).toFixed(3), timeScale: cur ? +cur.getEffectiveTimeScale().toFixed(3) : 0, weight: cur ? +cur.getEffectiveWeight().toFixed(3) : 0,
+              paused: cur ? !!cur.paused : false, tris: customChar.tris || 0, scale: +(customChar.scale || 0).toFixed(4), heightM: customChar.heightM || 0, nativeHeightM: customChar.nativeHeightM || 0,
+              jumpHolding: !!customChar.jumpHolding, jumpRecover: !!customChar.jumpRecover };
+          },
           stats: function () { return { missing: ASSET.missing, instTris: ASSET.tris, perModel: ASSET.perModel, counts: ASSET.counts, models: Object.keys(ASSET.models).length, envMats: ASSET.envMats.length }; },
           teleport: function (x, y, z) { state.pos.x = x; state.pos.y = y; state.pos.z = z; state.vel.x = state.vel.y = state.vel.z = 0; state.grounded = true; },
           look: function (yawDeg, pitchDeg) { state.yaw = yawDeg * DEG; state.pitch = (pitchDeg || 0) * DEG; },

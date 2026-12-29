@@ -1,10 +1,27 @@
-# MICROVERSE v0.8.1 — 임시 웹 플레이 테스트판 (WebGL) · v3 실제 캐릭터(GL B) 적용
+# MICROVERSE v0.8.2 — 임시 웹 플레이 테스트판 (WebGL) · v4 Traveler (리깅 + Idle/Walk/Run/Jump)
 
 > **임시 웹 테스트판 (WebGL) · UE 5.9 실제 렌더 아님.** 폰에서 조작감·스케일·자유도·게임 루프를 먼저 굴려보기 위한 테스트 빌드입니다.
 
-- 데이터 소스: `world_spec.json` (MICROVERSE `version 0.7.0`, `schemaVersion 6`) **그대로** 복사 — 좌표·점프대·도감·개미·씨앗 심기 수치 무변경
+- 데이터 소스: `world_spec.json` (`version 0.8.2`, `schemaVersion 8`)
 - 엔진: three.js r128 + GLTFLoader + RGBELoader (모두 로컬 번들)
-- 포함: 버섯 12그루(발광 아가미·포인트라이트) · 통나무 다리 71m · 개울 · 나무 4 · 이끼 언덕 · 픽업 6 · 거대 개미 1 · 26파츠 탐험가 · 점프대 · 도감 스캔 0/8→8/8 · 핫바·사용 · 씨앗 심기(12초) · 낮/밤 300초 · localStorage 자동 세이브 · 일시정지/설정 메뉴
+- 포함: 버섯 12그루(발광 아가미·포인트라이트) · 통나무 다리 71m · 개울 · 나무 4 · 이끼 언덕 · 픽업 6 · 거대 개미 1 · 26파츠 탐험가(폴백) · 점프대 · 도감 스캔 0/8→8/8 · 핫바·사용 · 씨앗 심기(12초) · 낮/밤 300초 · localStorage 자동 세이브 · 일시정지/설정 메뉴
+
+## v4 (2026-12-29) 변경 — Traveler 캐릭터 교체 (adventurer_boy 제거)
+
+- **캐릭터**: `Traveler` by **Chernorotbogdan** (Sketchfab `cd55852307494036ae51c36867d7ee57`, CC BY 4.0) · 원작 컨셉 **Yasen Stoilov** (ArtStation `OyV848`).
+  사용자가 첨부한 원본 zip(`hudoi_low.fbx` 정적 A포즈 42파트 21,620 tris + PBR 6맵 2048)을 `ufbx` + numpy 로 분석·자동 리깅해 `assets/characters/traveler.glb` (**2.24 MB**, 1024 텍스처 5종 내장: BaseColor/Normal/ORM(AO·Rough·Metal)/Emission) 로 변환했다. 빌드 스크립트는 `work/mavor_traveler_build/` (extract_fbx → rig_def(스킨 웨이트) → anim(4클립) → ground_clamp(접지 보정) → build_traveler_glb).
+  - **스켈레톤 22본**: `Root, Hips, Spine, Spine1, Neck, Head, Left/RightShoulder, Arm, ForeArm, Hand, Left/RightUpLeg, Leg, Foot, ToeBase` (rest 회전 = 항등, 모델 축 +X=캐릭터 왼쪽·+Y 위·+Z 정면). 정점당 최대 4본, 좌우 절대 혼합 없음.
+  - **리깅 규칙**: 모자(`hapka`+깃털 장식 `verh1~10`, `c1/c2`)와 얼굴 → `Head` 1.0 강체 · **지팡이(`posoh_low`) → `LeftHand` 1.0 강체** (원본에서 지팡이는 캐릭터 왼손(+X) 쪽에 따로 떠 있어, 손바닥을 지나가도록 −0.98/+0.30 FBX 단위 이동 후 부착) · 스카프 → Neck/Spine1 · 망토 2장 → Spine1/Spine(+어깨 일부) · 장갑 → Hand↔ForeArm · 바지·부츠 → UpLeg/Leg/Foot/ToeBase · 가방·벨트·장식 → Hips/Spine/Spine1.
+  - **애니메이션 4클립 (30fps, GLB 내장)**: `Idle` 2.4s 루프(호흡·머리 미세 움직임, 지팡이 세워 접지) · `Walk` 1.0s 루프(보폭 ±34°, 팔 스윙, 골반 회전, 지팡이 손은 월드 공간 역회전으로 세워 듦) · `Run` 0.667s 루프(전방 10° 숙임, 보폭 ±48°, 팔 90° 굽혀 스윙, 무릎 84° 높이, 비행 구간) · `Jump` 0.6s 원샷(0–0.10 도약 → 0.10–0.40 무릎 올린 정점 자세 → 0.40 정점 유지 → 0.44–0.60 착지 스쿼시).
+  - **접지 보정**: 클립 베이크 시 프레임마다 발 메시(minY)를 계산해 Hips 높이를 보정 → Idle/Walk 는 매 프레임 지지 발 y=0.000, Run 은 스탠스 구간 0 + 비행 구간 포물선, Jump 는 도약·착지 구간 0.
+  - **보폭↔속도 동기화**: `player.characters[].clips.walk.nativeSpeedMps = 1.10`, `run.nativeSpeedMps = 2.10` (접지 발이 미끄러지지 않는 속도 실측) → `timeScale = 현재 속도 / nativeSpeedMps`. 이동 속도는 `WALK_SPEED 1.5 m/s`, `SPRINT_SPEED 3.5 m/s` 로 재조정(Walk 배속 1.36, Run 1.67).
+  - **상태 전환**: `crossFade 0.15s` (걷기→뛰기 0.16s, 점프 시작 0.10s). 공중에서는 Jump 를 `apexStart 0.40s` 에 멈춰 정점 자세 유지, 착지 순간 `landTime 0.44s` 부터 이어 재생 후 Idle/Walk/Run 으로 크로스페이드.
+  - **접지 그림자 블롭**: 캐릭터 발밑 지형에 부착되는 방사형 그라디언트 그림자(반경 0.52m, 불투명도 0.78). 점프 높이에 따라 흐려지고 작아진다.
+  - **Emission**: GLB 의 `emissiveTexture`(노란 눈) 를 three r128 에서 `emissiveIntensity 2.4` 로 올려 발광.
+  - `adventurer_boy.glb`·카탈로그 엔트리·크레딧(Mono Sapiens) **전부 제거**.
+- **로더(v0.8.2)**: `player { characterId:'traveler', characters[{id, glb, nativeHeightM:1.70, nativeCentered:true, heightM, yawOffsetDeg, fadeSeconds, clips{idle,walk,run,jump}, shadow}] }` — GLB 는 발바닥 y=0 · 몸통 가운데 정렬 · 모자 꼭대기 1.70 m (지팡이 끝 1.83 m 제외) 기준. `characterId:'procedural'` 이거나 glb 가 비면 26파츠 폴백.
+- **배경 통나무 접지 수정**: `dead_tree_trunk_02` 스캔 원본은 한쪽 뿌리 끝만 바닥이고 몸통 밑면이 0.05~0.23(모델 단위) 떠 있어 `y=0.05` 배치가 공중에 뜬 것처럼 보였다 → 인스턴스에 `rz=-9°` 기울기 + `yOff = 0.02 - 0.142*s`(s=2.7 → −0.363) 로 몸통 밑면이 지면에 묻혀 딱 붙는다. (`placeInstances` 에 rx/rz 회전 지원 추가)
+- 시작 화면/일시정지/README 표기 v0.8.2 · 크레딧 문구를 Traveler(Chernorotbogdan CC BY 4.0 · Concept Yasen Stoilov)로 교체.
 
 ## v3 (2026-12-29) 변경 — 실제 '파란 스카프 소년' 캐릭터 적용 (`world_spec.json player` 블록)
 
