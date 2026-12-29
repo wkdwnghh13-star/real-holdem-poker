@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>MICROVERSE — 마버 v0.7.0 rc1 임시 웹 플레이 테스트판 (WebGL)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1410">
+<style>
+:root{
+  --amber:#ffb54d; --amber-hi:#ffd794; --cyan:#63e0ff; --lime:#9be85c;
+  --ink:#eef6ee; --dim:#9fb3a4;
+  --panel:rgba(7,13,11,.62); --line:rgba(214,240,220,.17);
+  --btn:clamp(44px, 11vmin, 62px); --gap:clamp(6px, 1.2vmin, 10px);
+  --safe-b:env(safe-area-inset-bottom, 0px); --safe-t:env(safe-area-inset-top, 0px);
+  --safe-l:env(safe-area-inset-left, 0px); --safe-r:env(safe-area-inset-right, 0px);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;background:#050806;color:var(--ink);
+  font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;overscroll-behavior:none;touch-action:none}
+#app{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:#050806}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;inset:0;pointer-events:none}
+#hud button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+/* ── top-left: brand + vitals ── */
+#tl{position:absolute;left:calc(var(--safe-l) + 10px);top:calc(var(--safe-t) + 8px);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.brand{display:flex;align-items:center;gap:6px;font-weight:900;letter-spacing:.14em;font-size:clamp(13px,1.7vmin,17px);text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.brand i{width:9px;height:9px;border-radius:50%;background:linear-gradient(135deg,var(--amber),var(--lime));box-shadow:0 0 10px rgba(255,181,77,.7)}
+.brand em{font-style:normal;font-weight:700;font-size:.72em;letter-spacing:.04em;padding:1px 6px;border-radius:999px;background:rgba(8,14,12,.6);border:1px solid var(--line);color:#cfe9d4}
+.vitals{display:grid;grid-template-columns:auto auto 1fr auto;gap:5px 7px;align-items:center;padding:7px 10px;border-radius:12px;
+  background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  font-size:clamp(11px,1.55vmin,14px);min-width:clamp(168px,26vmin,230px)}
+.vitals .lb{font-weight:800;color:#e6f2e7;white-space:nowrap}
+.vitals .ic{font-size:1.05em;line-height:1;text-align:center}
+.vitals .bar{height:7px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+.vitals .bar i{display:block;height:100%;width:50%;border-radius:99px}
+.vitals .val{font-weight:800;font-variant-numeric:tabular-nums;text-align:right;min-width:34px}
+.v-temp .bar i{background:linear-gradient(90deg,#ff7a3c,#ffc35a)} .v-temp .ic{color:#ffb066}
+.v-water .bar i{background:linear-gradient(90deg,#2e9bff,#74efe6)} .v-water .ic{color:#7ce6ff}
+.v-hunger .bar i{background:linear-gradient(90deg,#4fb944,#c4f066)} .v-hunger .ic{color:#b6f27a}
+.v-tox .bar i{background:linear-gradient(90deg,#8a4fd8,#d58cff)} .v-tox .ic{color:#c79cff}
+#codexWrap{display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:clamp(11px,1.55vmin,14px);font-weight:800}
+#codexWrap b{color:var(--amber-hi);font-variant-numeric:tabular-nums}
+#codexTicks{display:flex;gap:3px}
+#codexTicks i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.18);display:block}
+#codexTicks i.on{background:var(--amber);box-shadow:0 0 7px rgba(255,181,77,.8)}
+#seedPill{padding:4px 10px;border-radius:999px;background:rgba(20,40,22,.62);border:1px solid rgba(155,232,92,.32);font-size:clamp(11px,1.5vmin,13px);font-weight:800;color:#d6f7b4;display:none}
+#seedPill.show{display:block}
+
+/* ── top-center badge (honesty) ── */
+#badge{position:absolute;left:50%;top:calc(var(--safe-t) + 8px);transform:translateX(-50%);white-space:nowrap;
+  font-size:clamp(10px,1.35vmin,12.5px);font-weight:700;letter-spacing:.02em;color:rgba(232,244,234,.86);
+  background:rgba(6,12,10,.5);border:1px solid rgba(214,240,220,.16);border-radius:999px;padding:4px 11px;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+#badge b{color:var(--amber-hi)}
+
+/* ── top-right: time + pause ── */
+#tr{position:absolute;right:calc(var(--safe-r) + 10px);top:calc(var(--safe-t) + 8px);display:flex;align-items:center;gap:6px;pointer-events:auto}
+#timePill{padding:4px 9px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:clamp(10px,1.4vmin,13px);font-weight:800;color:#e9f2e5;white-space:nowrap}
+#timePill.fast{color:#ffd794;border-color:rgba(255,181,77,.5)}
+#btnPause{width:clamp(34px,5.2vmin,44px);height:clamp(34px,5.2vmin,44px);border-radius:12px;background:var(--panel);border:1px solid var(--line);
+  font-weight:900;font-size:clamp(13px,2vmin,17px);letter-spacing:.02em;backdrop-filter:blur(5px);pointer-events:auto;display:grid;place-items:center}
+#btnPause:active{background:rgba(255,181,77,.25)}
+
+/* ── toast + scan ── */
+#toast{position:absolute;left:50%;top:calc(var(--safe-t) + 38px);transform:translate(-50%,-6px);opacity:0;transition:opacity .2s,transform .2s;
+  max-width:min(88vw,560px);text-align:center;padding:7px 14px;border-radius:12px;background:rgba(8,16,12,.78);border:1px solid rgba(255,214,150,.35);
+  font-size:clamp(12px,1.9vmin,17px);font-weight:800;color:#fff3dc;text-shadow:0 1px 4px rgba(0,0,0,.8);box-shadow:0 6px 22px rgba(0,0,0,.4)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#scan{position:absolute;left:50%;top:calc(var(--safe-t) + 84px);transform:translateX(-50%);width:min(52vw,300px);display:none;text-align:center}
+#scan.show{display:block}
+#scan .lbl{font-size:clamp(11px,1.6vmin,14px);font-weight:800;color:#ffe6a6;text-shadow:0 1px 4px #000;margin-bottom:4px}
+#scan .bar{height:8px;border-radius:99px;background:rgba(0,0,0,.55);border:1px solid rgba(255,230,166,.35);overflow:hidden}
+#scan .bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--amber),#fff0c4);border-radius:99px}
+
+/* ── touch zones ── */
+#joyZone{position:absolute;left:0;bottom:0;width:42%;height:78%;pointer-events:auto;touch-action:none}
+#lookZone{position:absolute;right:0;top:0;width:58%;height:100%;pointer-events:auto;touch-action:none}
+#joy{position:absolute;left:calc(var(--safe-l) + clamp(16px,3vmin,30px));bottom:calc(var(--safe-b) + clamp(14px,3vmin,26px));
+  width:clamp(96px,23vmin,148px);height:clamp(96px,23vmin,148px);border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(214,240,220,.10) 0%,rgba(214,240,220,.04) 62%,rgba(214,240,220,.0) 70%);
+  border:1.5px solid rgba(214,240,220,.24);opacity:.85}
+#joy .knob{position:absolute;left:50%;top:50%;width:42%;height:42%;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,rgba(255,231,190,.95),rgba(255,181,77,.75) 55%,rgba(160,100,30,.7));
+  box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 14px rgba(255,181,77,.35);border:1px solid rgba(255,255,255,.35)}
+
+/* ── right button cluster ── */
+#buttons{position:absolute;right:calc(var(--safe-r) + 10px);bottom:calc(var(--safe-b) + 10px);display:grid;pointer-events:auto;
+  grid-template-columns:calc(var(--btn) * .92) calc(var(--btn) * .92) calc(var(--btn) * .92) calc(var(--btn) * 1.06);
+  grid-template-rows:var(--btn) var(--btn);gap:var(--gap);
+  grid-template-areas:"run scan plant jump" "use use e jump"}
+.tbtn{border-radius:16px;background:rgba(9,17,13,.62);border:1.5px solid rgba(214,240,220,.26);color:#eef6ee;
+  font-weight:900;font-size:clamp(11px,1.7vmin,15px);letter-spacing:.03em;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;gap:1px;touch-action:none;
+  box-shadow:0 4px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.tbtn small{font-size:.7em;font-weight:700;opacity:.72;letter-spacing:0}
+.tbtn:active,.tbtn.down{background:rgba(255,181,77,.34);border-color:rgba(255,214,150,.8);transform:scale(.96)}
+.tbtn.on{background:rgba(99,224,255,.24);border-color:rgba(99,224,255,.75);color:#dff9ff}
+#btnRun{grid-area:run} #btnScan{grid-area:scan} #btnPlant{grid-area:plant} #btnUse{grid-area:use} #btnE{grid-area:e}
+#btnJump{grid-area:jump;border-radius:50%;background:radial-gradient(circle at 40% 30%,rgba(255,196,110,.46),rgba(120,70,20,.62));
+  border-color:rgba(255,206,140,.7);font-size:clamp(12px,2vmin,17px);box-shadow:0 6px 20px rgba(0,0,0,.45),0 0 18px rgba(255,181,77,.25)}
+
+/* ── hotbar ── */
+#hotbar{position:absolute;left:50%;bottom:calc(var(--safe-b) + 10px);transform:translateX(-50%);display:flex;gap:6px;pointer-events:auto}
+.slot{position:relative;width:clamp(54px,12.5vmin,82px);height:clamp(54px,12.5vmin,82px);border-radius:14px;background:var(--panel);border:1.5px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;backdrop-filter:blur(5px);color:#eef6ee;font-family:inherit;padding:0}
+.slot.sel{border-color:var(--amber);box-shadow:0 0 0 1px rgba(255,181,77,.6),0 0 18px rgba(255,181,77,.35);background:rgba(30,22,10,.72)}
+.slot .key{position:absolute;left:5px;top:3px;font-size:clamp(9px,1.25vmin,11px);font-weight:900;color:#ffd794;opacity:.95}
+.slot .ico{width:46%;height:46%;margin-top:6%}
+.slot .cnt{position:absolute;right:5px;bottom:3px;font-size:clamp(10px,1.35vmin,12.5px);font-weight:900;color:#fff;text-shadow:0 1px 3px #000}
+.slot .nm{position:absolute;left:0;right:0;bottom:-15px;font-size:clamp(9px,1.25vmin,11px);font-weight:700;color:#d7e7d9;text-shadow:0 1px 3px #000;white-space:nowrap;opacity:.85}
+.slot.sel .nm{color:var(--amber-hi);opacity:1}
+.slot.empty .ico{opacity:.35}
+
+/* ── start overlay ── */
+#start{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:14px;
+  background:radial-gradient(ellipse at 50% 38%,rgba(10,20,15,.42) 0%,rgba(4,8,6,.86) 72%,rgba(2,5,4,.94) 100%);overflow:auto}
+#start .card{width:min(100%,480px);text-align:center;padding:clamp(14px,2.8vmin,26px) clamp(14px,3vmin,28px);border-radius:22px;
+  background:linear-gradient(160deg,rgba(16,28,21,.82),rgba(7,13,10,.86));border:1px solid rgba(214,240,220,.18);
+  box-shadow:0 24px 70px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);max-height:100%;overflow:auto}
+#start .hbadge{display:inline-block;font-size:clamp(10px,1.45vmin,12.5px);font-weight:800;color:#ffe2b3;padding:4px 12px;border-radius:999px;
+  background:rgba(255,181,77,.12);border:1px solid rgba(255,181,77,.5);letter-spacing:.02em;margin-bottom:8px}
+#start h1{font-size:clamp(26px,5.2vmin,44px);font-weight:900;letter-spacing:.12em;line-height:1.05;text-shadow:0 4px 24px rgba(120,220,150,.25)}
+#start h1 span{display:block;font-size:.42em;letter-spacing:.34em;color:var(--lime);margin-top:5px;font-weight:800}
+#start .ver{font-size:clamp(11px,1.65vmin,14px);color:#c9dccd;margin-top:8px;line-height:1.45}
+#start .ver b{color:var(--amber-hi)}
+#start .feats{list-style:none;margin:10px auto 0;display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:420px}
+#start .feats li{font-size:clamp(10px,1.5vmin,12.5px);font-weight:700;color:#dcebd9;padding:4px 9px;border-radius:999px;background:rgba(214,240,220,.07);border:1px solid rgba(214,240,220,.14)}
+#start .keys{margin-top:10px;font-size:clamp(10px,1.45vmin,12px);color:#a9bdad;line-height:1.55}
+#start .keys b{color:#e9f4ea}
+#start .startBtns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+#btnStart,#btnContinue{width:100%;padding:clamp(10px,1.9vmin,15px) 14px;border-radius:14px;font-weight:900;font-size:clamp(14px,2.3vmin,19px);letter-spacing:.04em;border:0;cursor:pointer;font-family:inherit}
+#btnStart{background:linear-gradient(180deg,#ffcf86,#ff9f36);color:#2a1704;box-shadow:0 8px 26px rgba(255,150,50,.35)}
+#btnContinue{background:rgba(99,224,255,.16);color:#d9f8ff;border:1.5px solid rgba(99,224,255,.6)}
+#btnStart:active,#btnContinue:active{transform:scale(.985);filter:brightness(1.08)}
+#startNote{margin-top:8px;font-size:clamp(10px,1.4vmin,12px);color:#9fb3a4;min-height:1.2em}
+#startNote.err{color:#ff9c8a}
+
+/* ── pause menu ── */
+#menu{position:absolute;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:12px;background:rgba(3,7,5,.6);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#menu.open{display:flex}
+#menu .panel{width:min(100%,470px);border-radius:20px;background:linear-gradient(165deg,rgba(18,30,23,.96),rgba(8,14,11,.97));border:1px solid rgba(214,240,220,.2);
+  box-shadow:0 24px 70px rgba(0,0,0,.65);overflow:hidden;max-height:100%;display:flex;flex-direction:column}
+#menu .mhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:13px 18px 11px;border-bottom:1px solid var(--line);font-weight:900;font-size:clamp(17px,2.8vmin,23px);letter-spacing:.06em}
+#menu .mhead span{font-size:.48em;font-weight:700;color:#9fb3a4;letter-spacing:0}
+#menu .rows{display:flex;flex-direction:column;padding:6px 8px;overflow:auto}
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:clamp(42px,6.2vmin,54px);padding:5px 10px 5px 14px;border-radius:12px;font-family:inherit;color:#e9f4ea;cursor:pointer;text-align:left;background:transparent;border:0}
+.mrow .lab{font-size:clamp(13px,2.05vmin,17px);font-weight:800}
+.mrow.sel{background:rgba(255,181,77,.13);box-shadow:inset 0 0 0 1px rgba(255,181,77,.4)}
+.mrow .val{font-size:clamp(12px,1.85vmin,15px);font-weight:800;color:var(--amber-hi);display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.adj{display:flex;align-items:center;gap:6px}
+.adj button,.tbtn2{min-width:clamp(30px,4.6vmin,38px);height:clamp(30px,4.6vmin,38px);border-radius:10px;background:rgba(214,240,220,.1);border:1px solid var(--line);color:#e9f4ea;font-weight:900;font-size:clamp(13px,2vmin,16px);cursor:pointer;font-family:inherit;display:grid;place-items:center}
+.adj button:active,.tbtn2:active{background:rgba(255,181,77,.3)}
+.adj b{min-width:clamp(64px,10vmin,90px);text-align:center;font-size:clamp(12px,1.85vmin,15px);color:var(--amber-hi);font-weight:900}
+.tbtn2{padding:0 10px;width:auto;min-width:0;font-size:clamp(12px,1.8vmin,15px)}
+#menu .mfoot{padding:10px 16px 13px;border-top:1px solid var(--line);font-size:clamp(10px,1.4vmin,12px);color:#9fb3a4;line-height:1.5}
+#menuMsg{display:block;margin-top:3px;color:#ffd794;font-weight:800;min-height:1.2em}
+
+@media (max-height:470px){
+  #menu .mhead{padding:8px 16px 7px}
+  .mrow{min-height:34px;padding:2px 8px 2px 12px}
+  #menu .rows{padding:4px 6px}
+  .adj button,.tbtn2{height:28px;min-height:28px}
+  #menu .mfoot{padding:6px 14px 8px}
+}
+@media (max-height:430px){
+  .vitals{gap:3px 6px;padding:5px 8px}
+  #codexTicks i{width:6px;height:6px}
+  #start .feats{display:none}
+  #start .card{padding:12px 18px}
+  .slot .nm{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+
+  <div id="hud">
+    <div id="tl">
+      <div class="brand"><i></i>MICROVERSE <em>v0.7.0 rc1</em></div>
+      <div class="vitals">
+        <span class="ic v-temp">🌡</span><span class="lb">체온</span><span class="bar"><i id="barTemp"></i></span><span class="val" id="valTemp">36.8°</span>
+        <span class="ic v-water">💧</span><span class="lb">수분</span><span class="bar"><i id="barWater"></i></span><span class="val" id="valWater">72</span>
+        <span class="ic v-hunger">🍄</span><span class="lb">허기</span><span class="bar"><i id="barHunger"></i></span><span class="val" id="valHunger">64</span>
+        <span class="ic v-tox">☣</span><span class="lb">독성</span><span class="bar"><i id="barTox"></i></span><span class="val" id="valTox">0</span>
+      </div>
+      <div id="codexWrap">도감 <b id="codexNum">0</b>/8 <span id="codexTicks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <div id="seedPill">🌱 씨앗 <b id="seedNum">0</b></div>
+    </div>
+
+    <div id="badge">임시 웹 테스트판 (WebGL) · <b>UE 5.9 실제 렌더 아님</b></div>
+
+    <div id="tr">
+      <div id="timePill">☀ 낮</div>
+      <button id="btnPause" aria-label="일시정지 메뉴">II</button>
+    </div>
+
+    <div id="toast"></div>
+    <div id="scan"><div class="lbl" id="scanLbl">스캔 중 0%</div><div class="bar"><i id="scanBar"></i></div></div>
+
+    <div id="lookZone"></div>
+    <div id="joyZone"></div>
+    <div id="joy"><i class="knob" id="joyKnob"></i></div>
+
+    <div id="buttons">
+      <button class="tbtn" id="btnRun">RUN<small>달리기</small></button>
+      <button class="tbtn" id="btnScan">SCAN<small>도감 홀드</small></button>
+      <button class="tbtn" id="btnPlant">PLANT<small>심기</small></button>
+      <button class="tbtn" id="btnJump">JUMP<small>점프</small></button>
+      <button class="tbtn" id="btnUse">USE<small>아이템 사용</small></button>
+      <button class="tbtn" id="btnE">E<small>채집</small></button>
+    </div>
+
+    <div id="hotbar">
+      <button class="slot" id="slot0" data-slot="0"><span class="key">1</span>
+        <svg class="ico" viewBox="0 0 32 32"><path d="M13.4 18h5.2v8.6c0 .9-.7 1.6-1.6 1.6h-2c-.9 0-1.6-.7-1.6-1.6V18Z" fill="#e5d6b4"/><path d="M4.6 17.6C5.4 10.4 10.1 5.6 16 5.6s10.6 4.8 11.4 12c-3.7 1.5-7.5 2.2-11.4 2.2s-7.7-.7-11.4-2.2Z" fill="#7a4630"/><ellipse cx="16" cy="17.4" rx="11.4" ry="2.4" fill="#ffb54d"/></svg>
+        <span class="cnt" id="cnt0">×2</span><span class="nm">발광 버섯</span></button>
+      <button class="slot sel" id="slot1" data-slot="1"><span class="key">2</span>
+        <svg class="ico" viewBox="0 0 32 32"><path d="M6 25C5 14 11.5 6 25.5 5.5 25 18.5 18 25.5 7 25.5" fill="#4f9a3c"/><path d="M6.6 24.6C12 18.5 17.5 13.5 24.4 6.6" stroke="#c9f08f" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+        <span class="cnt" id="cnt1">×5</span><span class="nm">이끼 잎</span></button>
+      <button class="slot" id="slot2" data-slot="2"><span class="key">3</span>
+        <svg class="ico" viewBox="0 0 32 32"><path d="M16 4.6c4.8 5.8 8.2 10 8.2 14.4A8.2 8.2 0 0 1 16 27.2 8.2 8.2 0 0 1 7.8 19c0-4.4 3.4-8.6 8.2-14.4Z" fill="#3ea8e8"/><circle cx="19.1" cy="15.2" r="1.6" fill="#d8f6ff"/></svg>
+        <span class="cnt" id="cnt2">×1</span><span class="nm">이슬</span></button>
+      <button class="slot" id="slot3" data-slot="3"><span class="key">4</span>
+        <svg class="ico" viewBox="0 0 32 32"><rect x="10.2" y="8.2" width="11.6" height="3" rx="1.2" fill="#6d5c44"/><rect x="10.6" y="19.2" width="10.8" height="3" rx="1.2" fill="#6d5c44"/><rect x="12" y="11.2" width="8" height="8" rx="1.4" fill="#ffd47a"/><path d="M12.4 8.2h7.2M16 4.6v3.6" stroke="#c9b48d" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="cnt" id="cnt3">∞</span><span class="nm">랜턴</span></button>
+    </div>
+  </div>
+
+  <div id="start">
+    <div class="card">
+      <div class="hbadge">임시 웹 테스트판 (WebGL) · UE 5.9 실제 렌더 아님</div>
+      <h1>MICROVERSE <span>이끼 숲 · v0.7.0 rc1</span></h1>
+      <p class="ver">집 PC 없이 <b>지금 폰에서 바로</b> 조작감·스케일·자유도·게임 루프를 굴려보는 <b>임시 웹 테스트판</b>이야. 그래픽은 UE 5.9 실제 렌더가 아니라 WebGL 근사야.</p>
+      <ul class="feats">
+        <li>버섯 12그루 · 아가미 16줄 · 발광 점프대</li>
+        <li>도감 스캔 0/8 → 8/8 → 씨앗 3개</li>
+        <li>거대 개미 · 씨앗 심기(12초 성장)</li>
+        <li>낮/밤 300초 · 자동 세이브</li>
+      </ul>
+      <div class="keys"><b>터치</b> 왼쪽 조이스틱 · 오른쪽 드래그 시선 · JUMP / RUN / E / USE / SCAN(홀드) / PLANT<br><b>PC</b> WASD · 마우스 드래그 · Space · Shift · E · 1~4 · F · Q(홀드) · G · Tab/Esc</div>
+      <div class="startBtns">
+        <button id="btnContinue" style="display:none">이어서 계속하기</button>
+        <button id="btnStart">불러오는 중…</button>
+      </div>
+      <div id="startNote"></div>
+    </div>
+  </div>
+
+  <div id="menu" aria-hidden="true">
+    <div class="panel">
+      <div class="mhead">일시정지 <span>임시 웹 테스트판 · v0.7.0 rc1</span></div>
+      <div class="rows" id="menuRows">
+        <button class="mrow sel" data-row="0"><span class="lab">계속하기</span><span class="val">돌아가기</span></button>
+        <button class="mrow" data-row="1"><span class="lab">저장</span><span class="val" id="mv1">지금 저장</span></button>
+        <button class="mrow" data-row="2"><span class="lab">처음부터</span><span class="val" id="mv2">두 번 선택</span></button>
+        <div class="mrow" data-row="3"><span class="lab">시점 감도</span><span class="val adj"><button data-adj="-1" data-row="3">◀</button><b id="mv3">0.16</b><button data-adj="1" data-row="3">▶</button></span></div>
+        <div class="mrow" data-row="4"><span class="lab">화질</span><span class="val adj"><button data-adj="-1" data-row="4">◀</button><b id="mv4">중</b><button data-adj="1" data-row="4">▶</button></span></div>
+        <div class="mrow" data-row="5"><span class="lab">시간 배속 <small style="opacity:.6;font-weight:700">(낮밤 테스트)</small></span><span class="val adj"><button data-adj="-1" data-row="5">◀</button><b id="mv5">1x</b><button data-adj="1" data-row="5">▶</button></span></div>
+        <div class="mrow" data-row="6"><span class="lab">시간대 점프</span><span class="val"><button class="tbtn2" id="btnDay">낮으로</button><button class="tbtn2" id="btnNight">밤으로</button></span></div>
+      </div>
+      <div class="mfoot">PC: W/S 선택 · A/D 조절 · Enter 실행 · Esc/Tab 계속<div id="menuMsg"></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

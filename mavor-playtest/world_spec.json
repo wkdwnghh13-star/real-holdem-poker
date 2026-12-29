@@ -1,0 +1,480 @@
+{
+  "version": "0.7.0",
+  "schemaVersion": 6,
+  "_readme": [
+    "MICROVERSE world data - single source for PC and Android.",
+    "Edit this file, restart play, done. No recompile needed for world values.",
+    "units: world objects in meters (m), angles in degrees; start.locationCm and pickups[].x/y/z in centimeters (cm).",
+    "colors: '#rrggbb' = sRGB hex (converted to linear where the C++ expects FLinearColor).",
+    "*Srgb arrays = raw sRGB 0..1 passed straight to SetLightColor(bSRGB=true).",
+    "If this file is missing or broken, C++ falls back to the v0.1 built-in defaults (MavorWorldSpec.cpp).",
+    "v0.3: schemaVersion 3. Unknown keys are logged as warnings (typo guard; also Tools/check_world_spec.py).",
+    "v0.3: lighting.characterLight / pickupLight are candela (UE5 Light Units); mushroomGlowLight.fadeStartM/fadeEndM = distance fade for mobile light budget.",
+    "v0.3.1: code-only fixes from ChatGPT 3rd review (FSharedString key conversion, RecaptureSky after world spawn, glow light 0.1s update + visibility cull, future schemaVersion rejected). No JSON key changes.",
+    "v0.4: schemaVersion 4. Character redesigned (27 basic-shape parts + arm/leg pivots + procedural walk/idle/jump/gather animation) - code-only, no JSON keys.",
+    "v0.4: lighting.postProcess retuned (bloom 0.55/threshold 0.8/vignette 0.22/exposure 0.35/saturation 1.12) for glow from gills + lights.",
+    "v0.4: lighting.skyAtmosphere {rayleighScatteringScale, mieScatteringScale, mieAnisotropy} added (golden-hour sky).",
+    "v0.4: groundCover {count, minDistM, maxDistM, scaleMin, scaleMax, tint} added - HISM moss tufts (Cone instances).",
+    "v0.4: glowing mushrooms get radial gill bars under the cap (Cylinder static meshes, no Plugin). ProceduralMesh deferred to v0.5 per ChatGPT 4th review.",
+    "v0.4: freedom - glow mushroom jump pads (land on cap -> LaunchCharacter) and hotbar item use (1-4 select / F use, Android USE button).",
+    "See docs/UPGRADE.md.",
+    "v0.5: schemaVersion 5. v0.4 P0/P1/P2 fixes: FJsonValue::AsObject, SkyAtmosphere scattering now applied, codex separated from pickups, 26 parts doc fix, arm/boot tweaks, lower hemisphere color.",
+    "v0.5: codex {total, rangeCm, viewAngleDeg, holdSeconds} added - Q/SCAN hold 0.8s on hero mushrooms 0/8 -> 8/8.",
+    "v0.5: lighting.dayNight {enabled, cycleSeconds, minElevationDeg, maxElevationDeg, dayAlphaMinElevDeg, dayAlphaMaxElevDeg, azimuthSwingDeg, nightSunLux, nightSunColor, nightSkyLightIntensity, nightFogColor, nightFogDirectionalColor} added - single DirectionalLight day/night cycle.",
+    "v0.5: SaveGame (USaveGame, slot MavorSave0): position, control rotation, survival, hotbar, codex mask, day time, collected pickups, settings (sensitivity, volume, quality).",
+    "See docs/UPGRADE.md.",
+    "v0.6: schemaVersion 6. critters[] added - one giant ant (AMavorCritter, basic shapes) patrolling a circle at homeXM/homeYM and fleeing when the player is within fleeRadiusM.",
+    "v0.6: planting {growSeconds, distanceCm, codexRewardSeeds} added - codex 8/8 gives seeds; G / PLANT plants a glowing mushroom sprout (AMavorPlant, grows in place, saved as location).",
+    "v0.6: audio hooks UMavorAudioComponent - put /Game/Audio/SFX_Scan, SFX_Codex, SFX_Complete, SFX_Pickup, SFX_Use, SFX_JumpPad, SFX_Plant, SFX_Click, SFX_Ant assets to enable; missing cues are ignored.",
+    "v0.7.0 rc1: Release Candidate. v0.6.1 fixes from 3rd review: audio cue LoadObject (no DoesPackageExist), critter constructor refactor (no lambda CreateDefaultSubobject), immediate sync save on codex complete & seed planting. + docs/RELEASE_CHECKLIST.md, docs/BUG_FIX_PLAYBOOK.md. No JSON key changes."
+  ],
+  "start": {
+    "locationCm": [
+      0.0,
+      -400.0,
+      1890.0
+    ],
+    "yawDeg": -95.0,
+    "viewPitchDeg": 12.0
+  },
+  "palette": {
+    "ground": "#334736",
+    "water": "#0a201e",
+    "log": "#5a4a36",
+    "logMoss": "#4e6b3f",
+    "bark": "#332e24",
+    "hillLow": "#46623a",
+    "hillHigh": "#5e7a44"
+  },
+  "mushroomPalette": {
+    "amber": {
+      "stem": "#9a8c76",
+      "skirt": "#86745c",
+      "cap": "#4a2e1a",
+      "glow": "#ffa63c"
+    },
+    "cyan": {
+      "stem": "#8e958a",
+      "skirt": "#6f867a",
+      "cap": "#1b3a39",
+      "glow": "#5fe8d0"
+    }
+  },
+  "ground": {
+    "sizeM": 4000.0
+  },
+  "creek": {
+    "centerYM": 25.6,
+    "widthM": 34.0,
+    "heightM": 0.12
+  },
+  "logBridge": {
+    "centerM": [
+      0.0,
+      25.6,
+      9.0
+    ],
+    "rotationDeg": [
+      90.0,
+      90.0,
+      0.0
+    ],
+    "diameterM": 18.0,
+    "lengthM": 71.0
+  },
+  "logMoss": {
+    "count": 12,
+    "xRangeCm": [
+      -520.0,
+      520.0
+    ],
+    "yRangeCm": [
+      -900.0,
+      5600.0
+    ],
+    "radiusRangeM": [
+      1.4,
+      3.2
+    ],
+    "heightFactor": 0.45
+  },
+  "mossHills": {
+    "seed": 20261229,
+    "attempts": 26,
+    "heroMushroomCount": 8,
+    "angleRangeDeg": [
+      0.0,
+      360.0
+    ],
+    "distRangeM": [
+      80.0,
+      460.0
+    ],
+    "radiusRangeM": [
+      22.0,
+      60.0
+    ],
+    "heightFactor": 0.22,
+    "excludeLogHalfWidthM": 16.0,
+    "excludeLogYMinM": -14.0,
+    "excludeLogYMaxM": 66.0,
+    "excludeStartCenterM": [
+      0.0,
+      -4.0
+    ],
+    "excludeStartClearanceM": 55.0,
+    "stemClearanceFactor": 0.2,
+    "stemClearanceExtraM": 6.0
+  },
+  "mushrooms": [
+    {
+      "name": "A",
+      "kind": "amber",
+      "x": -46.4,
+      "y": -59.2,
+      "stemHeight": 68.8,
+      "capRadius": 56.0,
+      "glowLight": true,
+      "glowBoost": 1.0,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "B",
+      "kind": "cyan",
+      "x": 51.2,
+      "y": -79.2,
+      "stemHeight": 58.4,
+      "capRadius": 42.4,
+      "glowLight": true,
+      "glowBoost": 1.0,
+      "glow": "#5fe8d0"
+    },
+    {
+      "name": "C",
+      "kind": "amber",
+      "x": -110.4,
+      "y": -110.4,
+      "stemHeight": 54.4,
+      "capRadius": 43.2,
+      "glowLight": false,
+      "glowBoost": 0.72,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "D",
+      "kind": "cyan",
+      "x": 12.8,
+      "y": -134.4,
+      "stemHeight": 46.4,
+      "capRadius": 34.4,
+      "glowLight": false,
+      "glowBoost": 0.72,
+      "glow": "#5fe8d0"
+    },
+    {
+      "name": "E",
+      "kind": "amber",
+      "x": -180.0,
+      "y": -168.0,
+      "stemHeight": 73.6,
+      "capRadius": 56.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "F",
+      "kind": "cyan",
+      "x": 124.0,
+      "y": -176.0,
+      "stemHeight": 65.6,
+      "capRadius": 48.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#5fe8d0"
+    },
+    {
+      "name": "G",
+      "kind": "amber",
+      "x": 216.0,
+      "y": -104.0,
+      "stemHeight": 57.6,
+      "capRadius": 44.8,
+      "glowLight": false,
+      "glowBoost": 0.5,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "H",
+      "kind": "amber",
+      "x": -248.0,
+      "y": -72.0,
+      "stemHeight": 54.4,
+      "capRadius": 41.6,
+      "glowLight": false,
+      "glowBoost": 0.5,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "Far1",
+      "kind": "amber",
+      "x": -320.0,
+      "y": -272.0,
+      "stemHeight": 112.0,
+      "capRadius": 88.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#ffa63c"
+    },
+    {
+      "name": "Far2",
+      "kind": "cyan",
+      "x": 304.0,
+      "y": -240.0,
+      "stemHeight": 104.0,
+      "capRadius": 80.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#5fe8d0"
+    },
+    {
+      "name": "Far3",
+      "kind": "cyan",
+      "x": -128.0,
+      "y": -368.0,
+      "stemHeight": 120.0,
+      "capRadius": 96.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#5fe8d0"
+    },
+    {
+      "name": "Far4",
+      "kind": "amber",
+      "x": 144.0,
+      "y": -416.0,
+      "stemHeight": 116.0,
+      "capRadius": 92.0,
+      "glowLight": false,
+      "glowBoost": 0.55,
+      "glow": "#ffa63c"
+    }
+  ],
+  "trees": [
+    {
+      "name": "T1",
+      "x": -210.0,
+      "y": -270.0,
+      "height": 280.0,
+      "baseDiameter": 30.0
+    },
+    {
+      "name": "T2",
+      "x": 270.0,
+      "y": -330.0,
+      "height": 240.0,
+      "baseDiameter": 26.0
+    },
+    {
+      "name": "T3",
+      "x": -40.0,
+      "y": -560.0,
+      "height": 300.0,
+      "baseDiameter": 30.0
+    },
+    {
+      "name": "T4",
+      "x": 420.0,
+      "y": -150.0,
+      "height": 250.0,
+      "baseDiameter": 24.0
+    }
+  ],
+  "pickups": [
+    {
+      "x": 150.0,
+      "y": -760.0,
+      "z": 1822.0,
+      "type": 1
+    },
+    {
+      "x": -220.0,
+      "y": -640.0,
+      "z": 1808.0,
+      "type": 0
+    },
+    {
+      "x": 300.0,
+      "y": -120.0,
+      "z": 1784.0,
+      "type": 2
+    },
+    {
+      "x": -150.0,
+      "y": -1020.0,
+      "z": 1822.0,
+      "type": 1
+    },
+    {
+      "x": 600.0,
+      "y": -320.0,
+      "z": 36.0,
+      "type": 0
+    },
+    {
+      "x": -560.0,
+      "y": 140.0,
+      "z": 36.0,
+      "type": 2
+    }
+  ],
+  "pickupTypes": [
+    {
+      "id": 0,
+      "name": "Glowcap",
+      "tint": "#ffa63c",
+      "lightSrgb": [
+        1.0,
+        0.65,
+        0.24
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Moss Leaf",
+      "tint": "#9bd45a",
+      "lightSrgb": [
+        0.61,
+        0.83,
+        0.35
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Dew",
+      "tint": "#74efe6",
+      "lightSrgb": [
+        0.37,
+        0.91,
+        0.82
+      ]
+    }
+  ],
+  "pickupScale": 0.7,
+  "groundCover": {
+    "count": 300,
+    "minDistM": 8.0,
+    "maxDistM": 55.0,
+    "scaleMin": 0.14,
+    "scaleMax": 0.38,
+    "tint": "#6f9a4e"
+  },
+  "lighting": {
+    "sun": {
+      "intensityLux": 10.0,
+      "color": "#ffd096",
+      "sourceAngleDeg": 1.2,
+      "baseAzimuthDeg": -122.6,
+      "elevationDeg": 28.0,
+      "elevationSwingDeg": 10.0,
+      "azimuthSwingDeg": 22.0,
+      "cycleSeconds": 360.0
+    },
+    "skyLight": {
+      "intensity": 0.85,
+      "colorSrgb": [
+        0.82,
+        1.0,
+        0.92
+      ],
+      "lowerHemisphereSrgb": [
+        0.03,
+        0.05,
+        0.03
+      ],
+      "heightM": 30.0,
+      "realTimeCapture": true
+    },
+    "fog": {
+      "density": 0.012,
+      "heightFalloff": 0.02,
+      "maxOpacity": 0.85,
+      "inscatteringColor": "#5c8672",
+      "directionalInscatteringColor": "#ffd39a",
+      "directionalInscatteringExponent": 8.0,
+      "volumetric": true,
+      "volumetricScatteringDistribution": 0.25,
+      "volumetricAlbedo": "#dcefe0",
+      "volumetricExtinctionScale": 2.0,
+      "volumetricDistanceM": 250.0
+    },
+    "postProcess": {
+      "priority": 10.0,
+      "blendWeight": 1.0,
+      "bloomIntensity": 0.55,
+      "bloomThreshold": 0.8,
+      "vignetteIntensity": 0.22,
+      "autoExposureBias": 0.35,
+      "saturation": 1.12
+    },
+    "mushroomGlowLight": {
+      "intensityCd": 9000.0,
+      "radiusFactor": 0.9,
+      "radiusExtraM": 40.0,
+      "heightBelowCapFactor": 0.55,
+      "fadeStartM": 260.0,
+      "fadeEndM": 420.0
+    },
+    "characterLight": {
+      "intensityCd": 700.0,
+      "attenuationRadiusM": 9.0
+    },
+    "pickupLight": {
+      "intensityCd": 220.0,
+      "attenuationRadiusM": 7.0
+    },
+    "skyAtmosphere": {
+      "rayleighScatteringScale": 1.15,
+      "mieScatteringScale": 1.35,
+      "mieAnisotropy": 0.82
+    },
+    "dayNight": {
+      "enabled": true,
+      "cycleSeconds": 300.0,
+      "minElevationDeg": -20.0,
+      "maxElevationDeg": 55.0,
+      "dayAlphaMinElevDeg": -6.0,
+      "dayAlphaMaxElevDeg": 5.0,
+      "azimuthSwingDeg": 120.0,
+      "nightSunLux": 0.2,
+      "nightSunColor": "#4a5f9e",
+      "nightSkyLightIntensity": 0.16,
+      "nightFogColor": "#0e1826",
+      "nightFogDirectionalColor": "#1c2a44"
+    }
+  },
+  "codex": {
+    "total": 8,
+    "rangeCm": 1200.0,
+    "viewAngleDeg": 25.0,
+    "holdSeconds": 0.8
+  },
+  "critters": [
+    {
+      "name": "Ant1",
+      "homeXM": 28.0,
+      "homeYM": 2.0,
+      "groundZcm": 0.0,
+      "patrolRadiusM": 22.0,
+      "patrolSpeedMps": 4.2,
+      "fleeSpeedMps": 11.0,
+      "fleeRadiusM": 10.0,
+      "maxRangeM": 60.0
+    }
+  ],
+  "planting": {
+    "growSeconds": 12.0,
+    "distanceCm": 120.0,
+    "codexRewardSeeds": 3
+  }
+}
