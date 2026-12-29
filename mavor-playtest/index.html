@@ -55,7 +55,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#050806;color:var(--
 #badge b{color:var(--amber-hi)}
 
 /* ── top-right: time + pause ── */
-#tr{position:absolute;right:calc(var(--safe-r) + 10px);top:calc(var(--safe-t) + 8px);display:flex;align-items:center;gap:6px;pointer-events:auto}
+#tr{position:absolute;right:calc(var(--safe-r) + 10px);top:calc(var(--safe-t) + 8px);display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:8}
 #timePill{padding:4px 9px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:clamp(10px,1.4vmin,13px);font-weight:800;color:#e9f2e5;white-space:nowrap}
 #timePill.fast{color:#ffd794;border-color:rgba(255,181,77,.5)}
 #btnPause{width:clamp(34px,5.2vmin,44px);height:clamp(34px,5.2vmin,44px);border-radius:12px;background:var(--panel);border:1px solid var(--line);
@@ -85,7 +85,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#050806;color:var(--
   box-shadow:0 4px 14px rgba(0,0,0,.5),0 0 14px rgba(255,181,77,.35);border:1px solid rgba(255,255,255,.35)}
 
 /* ── right button cluster ── */
-#buttons{position:absolute;right:calc(var(--safe-r) + 10px);bottom:calc(var(--safe-b) + 10px);display:grid;pointer-events:auto;
+#buttons{position:absolute;right:calc(var(--safe-r) + 10px);bottom:calc(var(--safe-b) + 10px);display:grid;pointer-events:auto;z-index:8;
   grid-template-columns:calc(var(--btn) * .92) calc(var(--btn) * .92) calc(var(--btn) * .92) calc(var(--btn) * 1.06);
   grid-template-rows:var(--btn) var(--btn);gap:var(--gap);
   grid-template-areas:"run scan plant jump" "use use e jump"}
@@ -101,7 +101,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#050806;color:var(--
   border-color:rgba(255,206,140,.7);font-size:clamp(12px,2vmin,17px);box-shadow:0 6px 20px rgba(0,0,0,.45),0 0 18px rgba(255,181,77,.25)}
 
 /* ── hotbar ── */
-#hotbar{position:absolute;left:50%;bottom:calc(var(--safe-b) + 22px);transform:translateX(-50%);display:flex;gap:6px;pointer-events:auto}
+#hotbar{position:absolute;left:50%;bottom:calc(var(--safe-b) + 22px);transform:translateX(-50%);display:flex;gap:6px;pointer-events:auto;z-index:8}
 .slot{position:relative;width:clamp(54px,12.5vmin,82px);height:clamp(54px,12.5vmin,82px);border-radius:14px;background:var(--panel);border:1.5px solid var(--line);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;backdrop-filter:blur(5px);color:#eef6ee;font-family:inherit;padding:0}
 .slot.sel{border-color:var(--amber);box-shadow:0 0 0 1px rgba(255,181,77,.6),0 0 18px rgba(255,181,77,.35);background:rgba(30,22,10,.72)}
