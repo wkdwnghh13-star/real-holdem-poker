@@ -16,6 +16,7 @@
   function dampAngle(cur, target, lambda, dt) { return cur + wrapAngle(target - cur) * (1 - Math.exp(-lambda * dt)); }
 
   var SAVE_KEY = 'mavor_web_save_v070';
+  var RESET_CONFIRM_MS = 6000;
   var CAPSULE_HALF = 0.88, CAPSULE_RADIUS = 0.34;
   var WALK_SPEED = 3.3, SPRINT_SPEED = 6.4, JUMP_VEL = 4.3, GRAVITY = 9.8;
   var EYE_HEIGHT = 1.55; // camera focus height above capsule centre is 0 (UE boom attaches to capsule)
@@ -1044,7 +1045,7 @@
   /* ══════════════════════ menu ══════════════════════ */
   function refreshMenu() {
     $('mv1').textContent = '지금 저장';
-    $('mv2').textContent = (performance.now() - resetConfirmTime < 3000) ? '한 번 더!' : '두 번 선택';
+    $('mv2').textContent = (performance.now() - resetConfirmTime < RESET_CONFIRM_MS) ? '한 번 더!' : '두 번 선택';
     $('mv3').textContent = state.touchLook.toFixed(2) + ' 도/px';
     $('mv4').textContent = ['저', '중', '고'][state.quality];
     $('mv5').textContent = state.timeScale + 'x';
@@ -1075,8 +1076,8 @@
     if (row === 1) { saveProgress(true); menuMsg('저장 완료 — 이 브라우저에 남겼어'); return; }
     if (row === 2) {
       var now = performance.now();
-      if (now - resetConfirmTime < 3000) { resetProgress(); refreshMenu(); menuMsg('진행을 초기화했어'); }
-      else { resetConfirmTime = now; refreshMenu(); menuMsg('한 번 더 누르면 진행을 초기화해'); setTimeout(refreshMenu, 3100); }
+      if (now - resetConfirmTime < RESET_CONFIRM_MS) { resetProgress(); refreshMenu(); menuMsg('진행을 초기화했어'); }
+      else { resetConfirmTime = now; refreshMenu(); menuMsg('한 번 더 누르면 진행을 초기화해'); setTimeout(refreshMenu, RESET_CONFIRM_MS + 100); }
       return;
     }
     if (row === 3 || row === 4 || row === 5) adjustRow(row, 1);
@@ -1103,7 +1104,7 @@
       if (!ready) return;
       if (readSave()) {
         var now = performance.now();
-        if (now - hudCache.startResetTime < 3000) { doStart(false); }
+        if (now - hudCache.startResetTime < RESET_CONFIRM_MS) { doStart(false); }
         else { hudCache.startResetTime = now; $('startNote').textContent = '한 번 더 누르면 저장을 지우고 처음부터 시작해'; }
       } else doStart(false);
     });
@@ -1262,7 +1263,7 @@
       updatePickups(dt); updateVisuals(dt);
     }
     updateHUD();
-    if (menuOpen) { var prev = $('mv2').textContent; var want = (performance.now() - resetConfirmTime < 3000) ? '한 번 더!' : '두 번 선택'; if (prev !== want) $('mv2').textContent = want; }
+    if (menuOpen) { var prev = $('mv2').textContent; var want = (performance.now() - resetConfirmTime < RESET_CONFIRM_MS) ? '한 번 더!' : '두 번 선택'; if (prev !== want) $('mv2').textContent = want; }
     renderer.render(scene, camera);
   }
 
