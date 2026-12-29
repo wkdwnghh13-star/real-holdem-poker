@@ -1,6 +1,8 @@
-/* MICROVERSE v0.7.0 rc1 — 임시 웹 플레이 테스트판 (WebGL / three r128)
+/* MICROVERSE v0.8.1 — 임시 웹 플레이 테스트판 (WebGL / three r128) · v3: 교체 가능한 탐험가 캐릭터(player 블록)
    Honest WebGL playtest build: NOT an Unreal Engine 5.9 render.
-   World data: world_spec.json (version 0.7.0, schemaVersion 6) — single source of truth.
+   World data: world_spec.json (version 0.8.1, schemaVersion 8) — single source of truth.
+   v0.8.1: world_spec.json player{characterId, characters[{id, glb, heightM, yawOffsetDeg, walkClip}]} → GLTFLoader + AnimationMixer.
+           characters[].glb 가 비어 있으면 요청 없이 26파츠 절차 탐험가(폴백) 그대로.
    UE coordinate system: Z-up, cm. Three.js: Y-up, m.  Mapping: THREE(x, z, y) = UE(x, y, z)/100. */
 (function () {
   'use strict';
@@ -24,7 +26,7 @@
 
   var spec = null, scene, camera, renderer, sun, hemi, fill, skyMesh, skyUniforms, glowTex, barkTex, groundTex;
   var hills = [], mCaps = [], trunks = [], mushrooms = [], glowLights = [], glowSprites = [], pickups = [], plants = [];
-  var charRig = null, ant = null;
+  var charRig = null, ant = null, customChar = null;
   var ready = false, started = false, paused = false, menuOpen = false, menuSel = 0, resetConfirmTime = -1e9, menuMsgTimer = 0;
   var lastFrame = 0, autosaveAcc = 0, hudCache = {};
   var keys = {}, jumpQueued = false, sprintToggle = false;
@@ -901,6 +903,89 @@
     applyLantern();
   }
 
+  /* ══════════════════════ v0.8.1: custom character (world_spec.json player) ══════════════════════
+     characterId → characters[] 항목. characters[].glb 가 비어 있으면(파일 없음) 요청조차 하지 않고
+     26파츠 절차 탐험가(폴백)를 그대로 쓴다 — 404·콘솔 에러 없음.
+     glb 가 있으면 GLTFLoader 로 읽어 26파츠를 숨기고 그 메시 + 걷기 클립(AnimationMixer)으로 바꾼다.
+     키 heightM 로 균일 스케일(발바닥 = 캡슐 바닥), yawOffsetDeg 만큼 Y 회전, 배속은 이동 속도에 연동. */
+  function characterSpec() {
+    var P = spec && spec.player;
+    if (!P) return null;
+    var id = P.characterId || '', list = P.characters || [], entry = null, i;
+    var isProc = (!id || id.toLowerCase() === 'procedural');
+    if (!isProc) { for (i = 0; i < list.length; i++) { if (list[i] && String(list[i].id).toLowerCase() === id.toLowerCase()) { entry = list[i]; break; } } }
+    var glb = isProc ? '' : ((entry && entry.glb) ? entry.glb : ((!entry && P.glb) ? P.glb : ''));
+    return { id: id, entry: entry, glb: glb || '' };
+  }
+  function characterSummary() {
+    var cs = characterSpec();
+    if (!cs || !cs.id || cs.id.toLowerCase() === 'procedural') return ' · 캐릭터: 26파츠 절차(지정)';
+    if (!cs.glb) return ' · 캐릭터: 26파츠 절차 폴백 (' + cs.id + ' GLB 파일 없음)';
+    return ' · 캐릭터: ' + cs.id + ' GLB';
+  }
+  function loadCustomCharacter() {
+    var cs = characterSpec();
+    var P = (spec && spec.player) || {};
+    customChar = { id: cs ? cs.id : '', mode: 'procedural', status: 'procedural', url: '', clip: '', tris: 0, rate: 0, playRateAtWalkSpeed: P.walkPlayRateAtWalkSpeed || 1 };
+    if (!cs) return;
+    if (!cs.id || cs.id.toLowerCase() === 'procedural') return;
+    if (!cs.glb) { customChar.status = 'awaiting_glb_file'; return; }   // glb 경로 비어 있음 → 요청 없음 → 26파츠 폴백
+    var E = cs.entry || {};
+    customChar.url = cs.glb;
+    customChar.playRateAtWalkSpeed = (E.walkPlayRateAtWalkSpeed !== undefined ? E.walkPlayRateAtWalkSpeed : (P.walkPlayRateAtWalkSpeed || 1));
+    customChar.status = 'loading';
+    new THREE.GLTFLoader().load(cs.glb, function (g) {
+      try {
+        var inner = new THREE.Group(); inner.add(g.scene || g.scenes[0]);
+        var wrap = new THREE.Group(); wrap.add(inner);
+        wrap.updateMatrixWorld(true);
+        var bb = new THREE.Box3().setFromObject(wrap);
+        var nativeH = Math.max(0.01, bb.max.y - bb.min.y);
+        var cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+        inner.position.set(-cx, -bb.min.y, -cz);                                  // 발바닥 y=0 · 가로 가운데 정렬 (wrap 공간)
+        var heightM = (E.heightM !== undefined ? E.heightM : (P.heightM || 1.7));
+        var sc = heightM / nativeH;                                                // 균일 스케일: 모델 키 = heightM
+        wrap.scale.setScalar(sc);
+        wrap.position.set(0, -CAPSULE_HALF, 0);                                    // 캡슐 바닥에 발바닥
+        wrap.rotation.y = (E.yawOffsetDeg !== undefined ? E.yawOffsetDeg : (P.yawOffsetDeg || 0)) * DEG;
+        var tris = 0;
+        g.scene.traverse(function (o) {
+          if (!o.isMesh) return;
+          o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+          if (o.geometry) tris += Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3);
+          var ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) { if (!m) return; m.envMapIntensity = 0.6; if (m.map) m.map.anisotropy = 4; });
+        });
+        charRig.root.add(wrap);
+        var clips = g.animations || [], clip = null, i;
+        if (E.walkClip) { for (i = 0; i < clips.length; i++) if (clips[i].name === E.walkClip) clip = clips[i]; }
+        if (!clip) { for (i = 0; i < clips.length; i++) if (/walk/i.test(clips[i].name || '')) { clip = clips[i]; break; } }
+        if (!clip && clips.length) clip = clips[0];
+        var mixer = null, action = null;
+        if (clip) {
+          mixer = new THREE.AnimationMixer(g.scene);
+          action = mixer.clipAction(clip);
+          action.setLoop(THREE.LoopRepeat, Infinity);
+          action.timeScale = 0;                                                    // updateVisuals 가 속도에 맞춰 올린다
+          action.play();
+        }
+        // 26파츠 절차 몸 숨기기 — 랜턴 조명(charRig.lanternLight)은 켜 둔 채 몸통 오른쪽 허리 높이로 옮긴다
+        for (var k in charRig.parts) if (charRig.parts[k]) charRig.parts[k].visible = false;
+        if (charRig.lanternSprite) charRig.lanternSprite.visible = false;
+        if (charRig.lanternLight) charRig.lanternLight.position.set(0, 0.15, 0.1);
+        customChar.mode = 'custom'; customChar.status = 'loaded'; customChar.wrap = wrap; customChar.mixer = mixer; customChar.action = action;
+        customChar.clip = clip ? clip.name : ''; customChar.tris = tris; customChar.scale = sc; customChar.heightM = heightM; customChar.nativeHeight = nativeH;
+        if (window.console && console.info) console.info('MICROVERSE Character: custom mesh loaded (' + cs.glb + ', ' + cs.id + ', ' + tris + ' tris, clip ' + (clip ? clip.name : 'NONE') + ', scale ' + sc.toFixed(3) + ')');
+      } catch (err) {
+        customChar.status = 'load_error'; customChar.error = String((err && err.message) || err);
+        if (window.console && console.info) console.info('MICROVERSE Character: fallback to procedural 26-part (character load error: ' + customChar.error + ')');
+      }
+    }, undefined, function () {
+      customChar.status = 'load_failed';
+      if (window.console && console.info) console.info('MICROVERSE Character: fallback to procedural 26-part (could not load ' + cs.glb + ')');
+    });
+  }
+
   /* ══════════════════════ giant ant (13 parts) ══════════════════════ */
   function buildAnt() {
     var cs = spec.critters && spec.critters[0]; if (!cs) return;
@@ -1253,8 +1338,9 @@
   }
   function applyLantern() {
     if (!charRig) return;
+    var isCustom = !!(customChar && customChar.mode === 'custom');
     if (charRig.lanternLight) charRig.lanternLight.visible = state.lantern;
-    if (charRig.lanternSprite) charRig.lanternSprite.visible = state.lantern;
+    if (charRig.lanternSprite) charRig.lanternSprite.visible = state.lantern && !isCustom;   // 커스텀 GLB 면 절차 랜턴 스프라이트는 숨김
     if (charRig.parts.BodyLantern) charRig.parts.BodyLantern.material.emissiveIntensity = state.lantern ? 2.4 : 0.12;
   }
   function popcount(mask) { var c = 0; for (var i = 0; i < 30; i++) if (mask & (1 << i)) c++; return c; }
@@ -1362,20 +1448,28 @@
       if (A.gather > 0) { A.gather = Math.max(0, A.gather - dt); reach = Math.sin((1 - A.gather / 0.35) * Math.PI); }
       var squash = 0;
       if (A.land > 0) { A.land = Math.max(0, A.land - dt); squash = A.land / 0.12; }
-      R.body.position.y = -0.02 * squash;
-      var speedCm = Math.hypot(state.vel.x, state.vel.y) * 100;
-      A.phase += dt * (6.0 + 0.012 * speedCm);
-      var swing = Math.sin(A.phase), legAngle = swing * 48 * A.blend, armAngle = -swing * 42 * A.blend;
-      var al = armAngle, ar = -armAngle, ll = legAngle, lr = -legAngle;
-      if (!state.grounded) { al = -35; ar = -35; ll = 20; lr = 20; }
-      ar += 55 * reach;
-      R.armL.rotation.x = -al * DEG; R.armR.rotation.x = -ar * DEG;
-      R.legL.rotation.x = -ll * DEG; R.legR.rotation.x = -lr * DEG;
-      var breath = Math.sin(A.time * (TAU / 3.2));
-      var armZ = 0.34 + 0.007 * breath * (1 - A.blend);
-      R.armL.position.y = armZ; R.armR.position.y = armZ;
-      if (R.parts.BodyScarfTail) R.parts.BodyScarfTail.rotation.z = (18 - 12 * swing * A.blend) * DEG;
-      if (R.parts.BodyPack) R.parts.BodyPack.rotation.z = -(3 * swing * A.blend) * DEG;
+      if (customChar && customChar.mode === 'custom') {
+        // v0.8.1: 리깅된 GLB 활성 — 절차 피벗 애니메이션은 건너뛰고 AnimationMixer 배속만 이동 속도에 맞춘다(0 = 정지 포즈).
+        var cTarget = state.grounded ? clamp(Math.hypot(state.vel.x, state.vel.y) / WALK_SPEED, 0, 2) * (customChar.playRateAtWalkSpeed || 1) : 0;
+        customChar.rate = (customChar.rate || 0) + (cTarget - (customChar.rate || 0)) * Math.min(1, 10 * dt);
+        if (customChar.action) customChar.action.timeScale = customChar.rate;
+        if (customChar.mixer) customChar.mixer.update(dt);
+      } else {
+        R.body.position.y = -0.02 * squash;
+        var speedCm = Math.hypot(state.vel.x, state.vel.y) * 100;
+        A.phase += dt * (6.0 + 0.012 * speedCm);
+        var swing = Math.sin(A.phase), legAngle = swing * 48 * A.blend, armAngle = -swing * 42 * A.blend;
+        var al = armAngle, ar = -armAngle, ll = legAngle, lr = -legAngle;
+        if (!state.grounded) { al = -35; ar = -35; ll = 20; lr = 20; }
+        ar += 55 * reach;
+        R.armL.rotation.x = -al * DEG; R.armR.rotation.x = -ar * DEG;
+        R.legL.rotation.x = -ll * DEG; R.legR.rotation.x = -lr * DEG;
+        var breath = Math.sin(A.time * (TAU / 3.2));
+        var armZ = 0.34 + 0.007 * breath * (1 - A.blend);
+        R.armL.position.y = armZ; R.armR.position.y = armZ;
+        if (R.parts.BodyScarfTail) R.parts.BodyScarfTail.rotation.z = (18 - 12 * swing * A.blend) * DEG;
+        if (R.parts.BodyPack) R.parts.BodyPack.rotation.z = -(3 * swing * A.blend) * DEG;
+      }
     }
     // creek shimmer + drifting spores
     if (waterNormal) { waterNormal.offset.x = (waterNormal.offset.x + dt * 0.010) % 1; waterNormal.offset.y = (waterNormal.offset.y + dt * 0.028) % 1; }
@@ -1750,7 +1844,7 @@
       return loadAllAssets().then(function () {
         setupEnvironment();
         buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildGroundCover(); buildPickups();
-        buildCharacter(); buildAnt(); buildSpores();
+        buildCharacter(); loadCustomCharacter(); buildAnt(); buildSpores();
         state.collected = [];
         wireUI();
         applyQuality(); applyLantern(); updateSun(0); updateVisuals(0); updateHUD();
@@ -1770,12 +1864,14 @@
           if (ASSET.hdr) cc.push('HDRI');
           var nm = 0; for (var kk in ASSET.models) nm++;
           if (nm) cc.push('실제 스캔 ' + nm + '종');
-          note.textContent = 'world_spec.json ' + spec.version + ' (schema ' + spec.schemaVersion + ') · 버섯 ' + spec.mushrooms.length + ' · 나무 ' + spec.trees.length + ' · 픽업 ' + spec.pickups.length + ' · 언덕 ' + hills.length + (cc.length ? ' · CC0 ' + cc.join(' + ') : '');
+          note.textContent = 'world_spec.json ' + spec.version + ' (schema ' + spec.schemaVersion + ') · 버섯 ' + spec.mushrooms.length + ' · 나무 ' + spec.trees.length + ' · 픽업 ' + spec.pickups.length + ' · 언덕 ' + hills.length + (cc.length ? ' · CC0 ' + cc.join(' + ') : '') + characterSummary();
         }
         window.MAVOR = {
           get state() { return state; }, get spec() { return spec; }, get ready() { return ready; }, get started() { return started; }, get menuOpen() { return menuOpen; }, get paused() { return paused; },
           hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms,
           scene: scene, camera: camera, get charRig() { return charRig; }, asset: ASSET,
+          get customChar() { return customChar; },
+          charStatus: function () { return customChar ? { id: customChar.id, mode: customChar.mode, status: customChar.status, url: customChar.url, clip: customChar.clip, tris: customChar.tris || 0, rate: customChar.rate || 0, scale: customChar.scale || 0, heightM: customChar.heightM || 0 } : null; },
           stats: function () { return { missing: ASSET.missing, instTris: ASSET.tris, perModel: ASSET.perModel, counts: ASSET.counts, models: Object.keys(ASSET.models).length, envMats: ASSET.envMats.length }; },
           teleport: function (x, y, z) { state.pos.x = x; state.pos.y = y; state.pos.z = z; state.vel.x = state.vel.y = state.vel.z = 0; state.grounded = true; },
           look: function (yawDeg, pitchDeg) { state.yaw = yawDeg * DEG; state.pitch = (pitchDeg || 0) * DEG; },

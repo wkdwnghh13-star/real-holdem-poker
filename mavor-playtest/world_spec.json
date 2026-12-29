@@ -1,6 +1,6 @@
 {
-  "version": "0.7.0",
-  "schemaVersion": 6,
+  "version": "0.8.1",
+  "schemaVersion": 8,
   "_readme": [
     "MICROVERSE world data - single source for PC and Android.",
     "Edit this file, restart play, done. No recompile needed for world values.",
@@ -26,7 +26,11 @@
     "v0.6: schemaVersion 6. critters[] added - one giant ant (AMavorCritter, basic shapes) patrolling a circle at homeXM/homeYM and fleeing when the player is within fleeRadiusM.",
     "v0.6: planting {growSeconds, distanceCm, codexRewardSeeds} added - codex 8/8 gives seeds; G / PLANT plants a glowing mushroom sprout (AMavorPlant, grows in place, saved as location).",
     "v0.6: audio hooks UMavorAudioComponent - put /Game/Audio/SFX_Scan, SFX_Codex, SFX_Complete, SFX_Pickup, SFX_Use, SFX_JumpPad, SFX_Plant, SFX_Click, SFX_Ant assets to enable; missing cues are ignored.",
-    "v0.7.0 rc1: Release Candidate. v0.6.1 fixes from 3rd review: audio cue LoadObject (no DoesPackageExist), critter constructor refactor (no lambda CreateDefaultSubobject), immediate sync save on codex complete & seed planting. + docs/RELEASE_CHECKLIST.md, docs/BUG_FIX_PLAYBOOK.md. No JSON key changes."
+    "v0.7.0 rc1: Release Candidate. v0.6.1 fixes from 3rd review: audio cue LoadObject (no DoesPackageExist), critter constructor refactor (no lambda CreateDefaultSubobject), immediate sync save on codex complete & seed planting. + docs/RELEASE_CHECKLIST.md, docs/BUG_FIX_PLAYBOOK.md. No JSON key changes.",
+    "v0.8.1: player {characterId, heightM, yawOffsetDeg, walkPlayRateAtWalkSpeed, characters[{id, displayName, author, source, license, aiGenerated, glb, walkClip, heightM, yawOffsetDeg}]} added - same character-swap block as the UE 5.9 v0.8.1 project.",
+    "v0.8.1: characters[].glb = URL of a rigged GLB (three.js GLTFLoader). Empty string = file not provided yet -> no request is made (no 404) and the 26-part procedural explorer stays (safe fallback). characterId \"procedural\" forces the 26-part body.",
+    "v0.8.1: when glb is set it is scaled so the model height = heightM, feet on the capsule bottom, rotated by yawOffsetDeg, walk clip = walkClip (empty = clip name containing 'walk', else the first clip) and played at speed/3.3 m/s x walkPlayRateAtWalkSpeed (max 2x, 0 when standing or airborne).",
+    "v0.8.1: Adventurer boy - Walking by Mono Sapiens (@monosapiens), CC BY 4.0, https://sketchfab.com/3d-models/adventurer-boy-walking-823794b0f1244ef2a51adc6c00cdb62b - AI generated (Rodin + Scenario.com), rigged/animated in Mixamo. Attribution + AI disclosure required (see CREDITS.md in the UE project / RawAssets/Characters/adventurer_boy)."
   ],
   "start": {
     "locationCm": [
@@ -476,5 +480,30 @@
     "growSeconds": 12.0,
     "distanceCm": 120.0,
     "codexRewardSeeds": 3
+  },
+  "player": {
+    "_readme": [
+      "v0.8.1 explorer character (web test build). characterId picks a characters[] entry by id; 'procedural' = the 26-part BasicShapes explorer.",
+      "characters[].glb: URL of a rigged .glb with a walk clip. Empty string = not provided yet -> the loader does NOT request it and the 26-part explorer is used (no 404, no console error).",
+      "To switch: drop the glb under assets/characters/, put its URL in characters[].glb, reload. No rebuild."
+    ],
+    "characterId": "adventurer_boy",
+    "heightM": 1.7,
+    "yawOffsetDeg": 0.0,
+    "walkPlayRateAtWalkSpeed": 1.0,
+    "characters": [
+      {
+        "id": "adventurer_boy",
+        "displayName": "Adventurer boy - Walking (blue scarf boy)",
+        "author": "Mono Sapiens (@monosapiens)",
+        "source": "https://sketchfab.com/3d-models/adventurer-boy-walking-823794b0f1244ef2a51adc6c00cdb62b",
+        "license": "CC BY 4.0",
+        "aiGenerated": true,
+        "glb": "assets/characters/adventurer_boy.glb",
+        "walkClip": "",
+        "heightM": 1.7,
+        "yawOffsetDeg": 0.0
+      }
+    ]
   }
 }
