@@ -32,6 +32,10 @@
   var look = { id: -1, x: 0, y: 0, mouse: false };
   var toastTimer = 0;
 
+  /* ── CC0 scan assets (Poly Haven, local cache in assets/) ── */
+  var ASSET = { tex: {}, models: {}, alpha: {}, hdr: null, envRT: null, envMats: [], missing: [], tris: 0, draws: 0, perModel: {}, counts: {} };
+  var waterMat = null, waterNormal = null, spores = null, sporeData = null, canopyMat = null;
+
   var state = null;
   function freshState() {
     return {
@@ -84,6 +88,178 @@
     }
     for (i = 0; i < 140; i++) { g.fillStyle = 'rgba(78,107,63,' + (0.08 + rng() * 0.22) + ')'; g.beginPath(); g.ellipse(rng() * 256, rng() * 256, 4 + rng() * 14, 3 + rng() * 10, rng() * 3, 0, TAU); g.fill(); }
     var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; return t;
+  }
+
+  /* ══════════════════════ CC0 scan assets (Poly Haven — local cache in assets/) ══════════════════════ */
+  var SCAN_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02', 'rock_moss_set_01', 'rock_moss_set_02', 'dead_tree_trunk_02', 'tree_stump_01'];
+  var ALPHA_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02'];
+
+  function loadHDR(url) {
+    return new Promise(function (res, rej) {
+      new THREE.RGBELoader().load(url, function (t) { res(t); }, undefined, function () { rej(new Error('hdr ' + url)); });
+    });
+  }
+
+  /* split a gltf scene into single meshes with their pivot moved to the base centre (y=0 at the bottom) */
+  function extractParts(g) {
+    g.updateMatrixWorld(true);
+    var parts = {}, n = 0;
+    g.traverse(function (o) {
+      if (!o.isMesh) return;
+      var geo = o.geometry.clone();
+      geo.applyMatrix4(o.matrixWorld);
+      geo.computeBoundingBox();
+      var bb = geo.boundingBox;
+      var cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+      geo.translate(-cx, -bb.min.y, -cz);
+      geo.computeBoundingBox(); geo.computeBoundingSphere();
+      var size = bb.getSize(new THREE.Vector3());
+      var mat = o.material;
+      mat.envMapIntensity = 0.55;
+      if (mat.map) mat.map.anisotropy = 4;
+      var nm = (o.name || ('mesh' + n)).replace(/\s+/g, '_') + '_' + (n++);
+      parts[nm] = { name: nm, geo: geo, mat: mat, size: size, tris: 0 };
+    });
+    return parts;
+  }
+
+  function loadAllAssets() {
+    var jobs = [];
+    var tl = new THREE.TextureLoader(), gl = new THREE.GLTFLoader();
+    function tex(url, opts) {
+      return new Promise(function (res, rej) {
+        tl.load(url, function (t) { if (opts) for (var k in opts) t[k] = opts[k]; res(t); }, undefined, function () { rej(new Error('tex ' + url)); });
+      });
+    }
+    SCAN_IDS.forEach(function (id) {
+      jobs.push(new Promise(function (res, rej) {
+        gl.load('assets/models/' + id + '/' + id + '_1k.gltf', res, undefined, function () { rej(new Error('gltf ' + id)); });
+      }).then(function (g) { ASSET.models[id] = extractParts(g.scene); }).catch(function () { ASSET.missing.push(id); }));
+    });
+    ALPHA_IDS.forEach(function (id) {
+      jobs.push(tex('assets/models/' + id + '/textures/' + id + '_alpha_1k.png').then(function (t) { ASSET.alpha[id] = t; }).catch(function () { ASSET.missing.push(id + ':alpha'); }));
+    });
+    [['groundDiff', 'assets/textures/ground/ground_diff.jpg', { encoding: THREE.sRGBEncoding }],
+     ['groundNor', 'assets/textures/ground/ground_nor.jpg', null],
+     ['groundArm', 'assets/textures/ground/ground_arm.jpg', null],
+     ['barkDiff', 'assets/textures/bark/bark_diff.jpg', { encoding: THREE.sRGBEncoding }],
+     ['barkNor', 'assets/textures/bark/bark_nor.jpg', null],
+     ['barkArm', 'assets/textures/bark/bark_arm.jpg', null]
+    ].forEach(function (d) {
+      jobs.push(tex(d[1], d[2]).then(function (t) { ASSET.tex[d[0]] = t; }).catch(function () { ASSET.missing.push(d[0]); }));
+    });
+    jobs.push(loadHDR('assets/hdri/mossy_forest_1k.hdr').then(function (t) { ASSET.hdr = t; }).catch(function () { ASSET.missing.push('hdr'); }));
+
+    return Promise.all(jobs).then(function () {
+      // vegetation: the Poly Haven gltf points alphaMode MASK at a jpg without alpha → wire the alpha png by hand
+      ALPHA_IDS.forEach(function (id) {
+        var parts = ASSET.models[id], at = ASSET.alpha[id];
+        if (!parts || !at) return;
+        at.flipY = false; at.wrapS = at.wrapT = THREE.ClampToEdgeWrapping;
+        for (var k in parts) {
+          var m = parts[k].mat;
+          m.alphaMap = at; m.alphaTest = 0.42; m.transparent = false; m.depthWrite = true;
+          m.side = THREE.DoubleSide; m.roughness = 0.92; m.metalness = 0; m.envMapIntensity = 0.6;
+        }
+      });
+      SCAN_IDS.forEach(function (id) {
+        var parts = ASSET.models[id]; if (!parts) return;
+        for (var k in parts) {
+          var p = parts[k];
+          p.tris = Math.round(p.geo.index ? p.geo.index.count / 3 : p.geo.attributes.position.count / 3);
+          if (p.mat.normalMap) p.mat.normalMap.anisotropy = 4;
+        }
+      });
+    });
+  }
+
+  function setupEnvironment() {
+    if (!ASSET.hdr) return;
+    try {
+      ASSET.hdr.mapping = THREE.EquirectangularReflectionMapping;
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      var envRT = pmrem.fromEquirectangular(ASSET.hdr);
+      scene.environment = envRT.texture;
+      ASSET.envRT = envRT;
+      pmrem.dispose();
+      ASSET.hdr.encoding = THREE.LinearEncoding;
+    } catch (err) { ASSET.missing.push('pmrem'); }
+  }
+
+  function regEnv(mat, base) {
+    mat.envMapIntensity = base;
+    ASSET.envMats.push({ m: mat, base: base });
+    return mat;
+  }
+
+  function prepTex(t, rx, ry) {
+    if (!t) return null;
+    var c = t.clone(); c.needsUpdate = true;
+    c.wrapS = c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(rx, ry === undefined ? rx : ry);
+    c.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    return c;
+  }
+
+  function latheProfile(pts, seg) {
+    return new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 32);
+  }
+
+  function makeRingTexture() {
+    var c = document.createElement('canvas'); c.width = c.height = 256; var g = c.getContext('2d');
+    g.fillStyle = '#6b543a'; g.fillRect(0, 0, 256, 256);
+    var rng = mulberry32(777), r;
+    for (r = 124; r > 6; r -= 2 + rng() * 5) {
+      g.strokeStyle = rng() < 0.5 ? 'rgba(58,42,26,' + (0.25 + rng() * 0.35) + ')' : 'rgba(150,124,86,' + (0.12 + rng() * 0.25) + ')';
+      g.lineWidth = 0.8 + rng() * 1.8; g.beginPath(); g.arc(128, 128, r, 0, TAU); g.stroke();
+    }
+    for (var i = 0; i < 26; i++) {
+      var a = rng() * TAU, r0 = 18 + rng() * 40, r1 = 60 + rng() * 64;
+      g.strokeStyle = 'rgba(30,20,12,' + (0.25 + rng() * 0.3) + ')'; g.lineWidth = 0.8 + rng() * 1.4;
+      g.beginPath(); g.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0); g.lineTo(128 + Math.cos(a) * r1, 128 + Math.sin(a) * r1); g.stroke();
+    }
+    var gr = g.createRadialGradient(128, 128, 112, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(20,14,8,0)'); gr.addColorStop(1, 'rgba(20,14,8,0.8)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+
+  var GILL_TEX = {};
+  function hexRgb(hex) {
+    var h = hex.replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function makeGillTexture(glowHex) {
+    var SZ = 512, c = document.createElement('canvas'); c.width = c.height = SZ; var g = c.getContext('2d');
+    var cx = SZ / 2, cy = SZ / 2, r = SZ / 2, rgb = hexRgb(glowHex);
+    function col(k, w) {
+      var R = Math.round(clamp((rgb[0] * (1 - w) + 255 * w) * k, 0, 255));
+      var G = Math.round(clamp((rgb[1] * (1 - w) + 255 * w) * k, 0, 255));
+      var B = Math.round(clamp((rgb[2] * (1 - w) + 255 * w) * k, 0, 255));
+      return 'rgb(' + R + ',' + G + ',' + B + ')';
+    }
+    var gr = g.createRadialGradient(cx, cy, r * 0.02, cx, cy, r);
+    gr.addColorStop(0.0, col(0.42, 0.10));
+    gr.addColorStop(0.16, col(0.86, 0.16));
+    gr.addColorStop(0.42, col(1.0, 0.10));
+    gr.addColorStop(0.72, col(0.88, 0.02));
+    gr.addColorStop(0.93, col(0.62, 0));
+    gr.addColorStop(1.0, col(0.34, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, SZ, SZ);
+    var N = 120;
+    for (var i = 0; i < N; i++) {
+      var a0 = (i / N) * TAU, a1 = ((i + 0.52) / N) * TAU;
+      g.fillStyle = 'rgba(0,0,0,0.30)';
+      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a0, a1); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(cx + Math.cos(a1) * r * 0.10, cy + Math.sin(a1) * r * 0.10);
+      g.lineTo(cx + Math.cos(a1) * r * 0.99, cy + Math.sin(a1) * r * 0.99); g.stroke();
+    }
+    var vg = g.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+    g.fillStyle = vg; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill();
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
   }
 
   /* ══════════════════════ renderer / scene ══════════════════════ */
@@ -145,7 +321,7 @@
 
     hemi = new THREE.HemisphereLight(C(0xbfe6d6), C(0x1c2a16), 0.62);
     scene.add(hemi);
-    scene.add(new THREE.AmbientLight(C(0x2b3a2e), 0.16));
+    scene.add(new THREE.AmbientLight(C(0x2b3a2e), 0.10));
     fill = new THREE.DirectionalLight(C(0x9fc3d8), 0.38);
     fill.position.set(60, 70, 140);
     scene.add(fill);
@@ -195,41 +371,94 @@
 
   function buildTerrain() {
     var pal = spec.palette;
-    // ground 4000 x 4000 m
-    var gTex = groundTex.clone(); gTex.needsUpdate = true; gTex.repeat.set(230, 230);
-    var groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: gTex, roughness: 0.97, metalness: 0 });
-    var ground = new THREE.Mesh(new THREE.PlaneGeometry(spec.ground.sizeM, spec.ground.sizeM, 1, 1), groundMat);
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+    var S = spec.ground.sizeM, SEG = 72;
+    var geo = new THREE.PlaneGeometry(S, S, SEG, SEG);
+    geo.rotateX(-Math.PI / 2);
+    var pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
+    var cMoss = C('#78a65c'), cGrass = C('#547f50'), cDry = C('#8a7f59'), cWet = C('#395b4b');
+    var tmp = new THREE.Color();
+    var fbm = (window.MV && MV.tex && MV.tex.fbm) ? MV.tex.fbm : function () { return 0.5; };
+    for (var i = 0; i < pos.count; i++) {
+      var x = pos.getX(i), z = pos.getZ(i);
+      var n1 = fbm(x * 0.006 + 3.1, z * 0.006 + 1.7, 7, 4);
+      var n2 = fbm(x * 0.024 + 8.3, z * 0.024 + 2.2, 19, 4);
+      var n3 = fbm(x * 0.09 + 1.3, z * 0.09 + 4.7, 31, 3);
+      tmp.copy(cGrass).lerp(cMoss, clamp((n1 - 0.42) * 2.6, 0, 1));
+      tmp.lerp(cDry, clamp((n2 - 0.52) * 2.2, 0, 1) * 0.45);
+      var wet = 1 - clamp((Math.abs(z - spec.creek.centerYM) - spec.creek.widthM * 0.38) / 16, 0, 1);
+      tmp.lerp(cWet, wet * 0.8);
+      var k = 0.80 + 0.34 * n3 + 0.16 * (n2 - 0.5);
+      col[i * 3] = tmp.r * k; col[i * 3 + 1] = tmp.g * k; col[i * 3 + 2] = tmp.b * k;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv2', new THREE.BufferAttribute(geo.attributes.uv.array.slice(), 2));
+
+    var tDiff = prepTex(ASSET.tex.groundDiff, 260), tNor = prepTex(ASSET.tex.groundNor, 260), tArm = prepTex(ASSET.tex.groundArm, 260);
+    var groundMat;
+    if (tDiff) {
+      groundMat = new THREE.MeshStandardMaterial({
+        map: tDiff, normalMap: tNor, roughnessMap: tArm, aoMap: tArm, vertexColors: true,
+        roughness: 1.0, metalness: 0.0, color: 0xffffff, normalScale: new THREE.Vector2(1.1, 1.1)
+      });
+    } else {
+      var gTex = groundTex.clone(); gTex.needsUpdate = true; gTex.repeat.set(230, 230);
+      groundMat = new THREE.MeshStandardMaterial({ color: C(pal.ground), map: gTex, roughness: 0.95, metalness: 0, vertexColors: true });
+    }
+    regEnv(groundMat, 0.30);
+    var ground = new THREE.Mesh(geo, groundMat);
+    ground.receiveShadow = true;
     scene.add(ground);
 
-    // creek
-    var waterMat = new THREE.MeshStandardMaterial({ color: C(pal.water), roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.9, emissive: C('#0b2f2a'), emissiveIntensity: 0.5 });
-    var creek = new THREE.Mesh(new THREE.PlaneGeometry(spec.ground.sizeM, spec.creek.widthM, 1, 1), waterMat);
+    // creek — PBR water: HDRI reflection + animated ripple normal map
+    waterNormal = (window.MV && MV.tex) ? MV.tex.waterNormal() : null;
+    if (waterNormal) { waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping; waterNormal.repeat.set(300, 2.6); waterNormal.anisotropy = 4; }
+    waterMat = new THREE.MeshStandardMaterial({
+      color: C(pal.water), roughness: 0.07, metalness: 0.35, normalMap: waterNormal, normalScale: new THREE.Vector2(0.5, 0.5),
+      transparent: true, opacity: 0.94, emissive: C('#07231f'), emissiveIntensity: 0.3
+    });
+    regEnv(waterMat, 1.1);
+    var creek = new THREE.Mesh(new THREE.PlaneGeometry(S, spec.creek.widthM, 1, 1), waterMat);
     creek.rotation.x = -Math.PI / 2; creek.position.set(0, spec.creek.heightM, spec.creek.centerYM);
+    creek.receiveShadow = true;
     scene.add(creek);
 
-    // log bridge (cylinder axis along UE Y => three Z)
+    // log bridge — pine bark PBR (CC0 scan)
     var lb = spec.logBridge, LR = lb.diameterM / 2;
-    var bTex = barkTex.clone(); bTex.needsUpdate = true; bTex.repeat.set(6, 3);
-    var logMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bTex, roughness: 0.9, metalness: 0 });
-    var log = new THREE.Mesh(new THREE.CylinderGeometry(LR, LR, lb.lengthM, 32, 1), logMat);
+    var logMat;
+    if (ASSET.tex.barkDiff) {
+      logMat = new THREE.MeshStandardMaterial({
+        map: prepTex(ASSET.tex.barkDiff, 10, 14), normalMap: prepTex(ASSET.tex.barkNor, 10, 14), roughnessMap: prepTex(ASSET.tex.barkArm, 10, 14),
+        roughness: 1.0, metalness: 0, color: C('#d6cab4'), normalScale: new THREE.Vector2(1.3, 1.3)
+      });
+    } else {
+      var bTex = barkTex.clone(); bTex.needsUpdate = true; bTex.repeat.set(6, 3);
+      logMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bTex, roughness: 0.9, metalness: 0 });
+    }
+    regEnv(logMat, 0.35);
+    var logGeo = new THREE.CylinderGeometry(LR, LR, lb.lengthM, 48, 1);
+    logGeo.setAttribute('uv2', new THREE.BufferAttribute(logGeo.attributes.uv.array.slice(), 2));
+    var log = new THREE.Mesh(logGeo, logMat);
     log.rotation.x = Math.PI / 2;
     log.position.copy(V(lb.centerM[0], lb.centerM[1], lb.centerM[2]));
     log.castShadow = true; log.receiveShadow = true;
     scene.add(log);
-    // end-cap rings for readability
-    var capMat = stdMat('#7a6547', 0.85);
+
+    // end-cap growth rings (procedural canvas)
+    var ringTex = makeRingTexture();
+    var capMat = new THREE.MeshStandardMaterial({ map: ringTex, roughness: 0.92, metalness: 0, color: C('#cfc0a6') });
+    regEnv(capMat, 0.25);
     [-1, 1].forEach(function (s) {
-      var cap = new THREE.Mesh(new THREE.CircleGeometry(LR * 0.99, 32), capMat);
-      cap.position.copy(V(lb.centerM[0], lb.centerM[1] + s * (lb.lengthM / 2 + 0.01), lb.centerM[2]));
+      var cap = new THREE.Mesh(new THREE.CircleGeometry(LR * 0.995, 48), capMat);
+      cap.position.copy(V(lb.centerM[0], lb.centerM[1] + s * (lb.lengthM / 2 + 0.02), lb.centerM[2]));
       cap.rotation.y = s > 0 ? 0 : Math.PI;
+      cap.receiveShadow = true;
       scene.add(cap);
     });
 
-    // log moss blobs (deterministic, spec logMoss.*)
+    // moss cushions on the log (spec logMoss.*)
     var lm = spec.logMoss, Rng = mulberry32((spec.mossHills.seed >>> 0) ^ 0x51ab);
-    var mossMat = stdMat(pal.logMoss, 0.95);
-    for (var i = 0; i < lm.count; i++) {
+    var mossCol = C(pal.logMoss);
+    for (var mi = 0; mi < lm.count; mi++) {
       var xcm = lm.xRangeCm[0] + Rng() * (lm.xRangeCm[1] - lm.xRangeCm[0]);
       var ycm = lm.yRangeCm[0] + Rng() * (lm.yRangeCm[1] - lm.yRangeCm[0]);
       var Rm = lm.radiusRangeM[0] + Rng() * (lm.radiusRangeM[1] - lm.radiusRangeM[0]);
@@ -237,129 +466,348 @@
       var xm = xcm / 100, ym = ycm / 100;
       var top = lb.centerM[2] + Math.sqrt(Math.max(0, LR * LR - xm * xm));
       var Hm = Rm * lm.heightFactor;
+      var mossMat = new THREE.MeshStandardMaterial({ color: mossCol.clone().multiplyScalar(0.85 + Rng() * 0.45), roughness: 1.0, metalness: 0 });
+      regEnv(mossMat, 0.25);
       var mesh = new THREE.Mesh(GEO.sphereLo, mossMat);
       mesh.scale.set(Rm, Hm * 0.5, Rm);
-      mesh.position.set(xm, top + Hm * 0.1, ym);
+      mesh.position.set(xm, top + Hm * 0.05, ym);
       mesh.rotation.y = yaw * DEG;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = true; mesh.castShadow = false;
       scene.add(mesh);
     }
   }
 
   function buildHills() {
-    var pal = spec.palette, cLow = C(pal.hillLow), cHigh = C(pal.hillHigh);
     hills = computeHills();
+    var hMap = ASSET.tex.groundDiff ? prepTex(ASSET.tex.groundDiff, 4, 2) : null;
+    var hNor = ASSET.tex.groundNor ? prepTex(ASSET.tex.groundNor, 4, 2) : null;
+    var matLow = new THREE.MeshStandardMaterial({ color: C('#5d7f48'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
+    var matHigh = new THREE.MeshStandardMaterial({ color: C('#77934f'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
+    regEnv(matLow, 0.3); regEnv(matHigh, 0.3);
     hills.forEach(function (h) {
-      var col = cLow.clone().lerp(cHigh, clamp(h.tint, 0, 1));
-      var mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.95, metalness: 0 });
+      var mat = (h.tint > 0.5 ? matHigh : matLow);
       var mesh = new THREE.Mesh(GEO.sphere, mat);
-      mesh.scale.set(h.R, h.H * 2, h.R); // three: x=R, y(up)=2H, z=R
+      // FIX (v2): the gameplay surface hillsSurfaceZ() is an ellipsoid centred at -H with vertical semi-axis 2H
+      //   → unit-sphere diameter scale must be 4H (was 2H → every hill sat half-buried with its top exactly at ground level)
+      mesh.scale.set(h.R, h.H * 4, h.R); // three: x=R, y(up)=4H (diameter), z=R
       mesh.position.set(h.x, -h.H, h.y);
       mesh.receiveShadow = true;
       scene.add(mesh);
     });
   }
 
+  var CAP_COLORS = {
+    amber: { base: '#1c130f', mid: '#3a2313', rim: '#6f4520', edge: '#c99a5c', spot: '#f1dfb8', stemBottom: '#6b614c', stemMid: '#a3947a', stemTop: '#cfc2a3' },
+    cyan: { base: '#0c191b', mid: '#16302f', rim: '#28574b', edge: '#79c6ae', spot: '#dcf1e6', stemBottom: '#56655c', stemMid: '#8e958a', stemTop: '#b9c4b8' }
+  };
+  var CAP_TEX = {}, STEM_TEX = {};
+
   function buildMushrooms() {
-    var mp = spec.mushroomPalette, heroCount = spec.mossHills.heroMushroomCount;
+    var heroCount = spec.mossHills.heroMushroomCount;
     spec.mushrooms.forEach(function (M, idx) {
-      var pal = mp[M.kind] || mp.amber;
-      var H = M.stemHeight, R = M.capRadius, Hc = 0.5 * R;
-      var glowCol = M.glow || pal.glow;
+      var kind = (M.kind === 'cyan') ? 'cyan' : 'amber';
+      var c = CAP_COLORS[kind];
+      var H = M.stemHeight, R = M.capRadius, Hc = 0.25 * R, stemR = 0.13 * R;
+      var glowHex = M.glow || spec.mushroomPalette[kind].glow;
+      var glowCol = C(glowHex);
+      var boost = M.glowBoost || 0.6;
+      var hero = idx < heroCount;
       var g = new THREE.Group(); g.position.copy(V(M.x, M.y, 0));
-      var stemMat = stdMat(pal.stem, 0.86), skirtMat = stdMat(pal.skirt, 0.85), capMat = stdMat(pal.cap, 0.68);
 
-      function add(geo, mat, sx, sy, sz, px, py, pz, shadow) {
-        var m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(px, py, pz);
-        m.castShadow = !!shadow; m.receiveShadow = !!shadow; g.add(m); return m;
+      if (!CAP_TEX[kind]) {
+        CAP_TEX[kind] = MV.tex.capTextures({ seed: kind === 'cyan' ? 7 : 3, base: c.base, mid: c.mid, rim: c.rim, edge: c.edge, spot: c.spot, glow: glowHex, spots: 62 });
+        STEM_TEX[kind] = MV.tex.stemTextures({ seed: kind === 'cyan' ? 7 : 3, bottom: c.stemBottom, mid: c.stemMid, top: c.stemTop });
       }
-      // 1) stem: diameter 0.26R, height H
-      add(GEO.cyl, stemMat, 0.26 * R, H, 0.26 * R, 0, 0.5 * H, 0, true);
-      // 2) base flare
-      add(GEO.cyl, stemMat, 0.42 * R, 0.10 * H, 0.42 * R, 0, 0.05 * H, 0, true);
-      // 3) skirt
-      add(GEO.cyl, skirtMat, 0.58 * R, 0.045 * H, 0.58 * R, 0, 0.915 * H, 0, false);
-      // 4) cap: squashed ellipsoid (horizontal diameter 2R, vertical height Hc), centre Z = H + 0.10*Hc
-      add(GEO.sphere, capMat, 2 * R, Hc, 2 * R, 0, H + 0.10 * Hc, 0, true);
-      // 5) glowing gill underside ellipsoid
-      var gillMat = new THREE.MeshStandardMaterial({ color: C(glowCol).multiplyScalar(0.4), emissive: C(glowCol), emissiveIntensity: 0.22 + 0.42 * (M.glowBoost || 0.6), roughness: 0.35, metalness: 0 });
-      add(GEO.sphere, gillMat, 1.94 * R, 0.99 * Hc, 1.94 * R, 0, H + 0.05 * Hc, 0, false);
-      // 5b) hero mushrooms: 16 radial gill bars just under the cap
-      if (idx < heroCount) {
-        var gillCol = C(glowCol).lerp(new THREE.Color(1, 1, 1), 0.18);
-        var barMat = new THREE.MeshBasicMaterial({ color: gillCol, toneMapped: false });
-        var gillLen = 0.86 * R, gillRad = 0.0175 * R, gillZ = H - 0.455 * Hc;
-        for (var gi = 0; gi < 16; gi++) {
-          var A = TAU * gi / 16;
-          var piv = new THREE.Group(); piv.position.set(0, gillZ, 0); piv.rotation.y = Math.PI / 2 - A;
-          var bar = new THREE.Mesh(GEO.cylLo, barMat);
-          bar.scale.set(gillRad * 2, gillLen, gillRad * 2); // r=0.0175R (scale diameter = 0.035R)
-          bar.rotation.x = Math.PI / 2; bar.position.set(0, 0, gillLen * 0.5);
-          piv.add(bar); g.add(piv);
-        }
-      }
-      // glow sprite halo under the cap
-      var sprMat = new THREE.SpriteMaterial({ map: glowTex, color: C(glowCol), transparent: true, opacity: 0.2 * (M.glowBoost || 0.6), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-      var spr = new THREE.Sprite(sprMat); spr.position.set(0, H - 0.16 * R, 0); spr.scale.set(2.3 * R, 1.9 * R, 1);
-      g.add(spr);
-      var spr2Mat = new THREE.SpriteMaterial({ map: glowTex, color: C(glowCol).lerp(new THREE.Color(1, 1, 1), 0.25), transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-      var spr2 = new THREE.Sprite(spr2Mat); spr2.position.set(0, H - 0.225 * R, 0); spr2.scale.set(1.0 * R, 0.36 * R, 1);
-      g.add(spr2);
-      glowSprites.push({ mat: sprMat, base: sprMat.opacity, hero: idx < heroCount }, { mat: spr2Mat, base: spr2Mat.opacity, hero: idx < heroCount });
+      var capT = CAP_TEX[kind], stemT = STEM_TEX[kind];
 
-      // point light (hero mushrooms; matches UE glowLight for A,B, extended to the 8 hero pads)
-      if (idx < heroCount) {
-        var lightCol = C(glowCol);
-        var lightZ = H - spec.lighting.mushroomGlowLight.heightBelowCapFactor * Hc;
+      var capMat = new THREE.MeshStandardMaterial({
+        map: capT.map, normalMap: capT.normalMap, emissiveMap: capT.emissiveMap, emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.22 + 0.55 * boost, roughness: 0.66, metalness: 0, normalScale: new THREE.Vector2(1.35, 1.35)
+      });
+      var stemMat = new THREE.MeshStandardMaterial({
+        map: stemT.map, normalMap: stemT.normalMap, roughness: 0.86, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1)
+      });
+      regEnv(capMat, 0.5); regEnv(stemMat, 0.45);
+      var seg = hero ? 40 : 22;
+
+      // 1) stem — lathe: base flare → tapered shaft → flare into the cap
+      var sp = [
+        [stemR * 1.85, -0.6], [stemR * 1.62, 0], [stemR * 1.36, H * 0.045], [stemR * 1.10, H * 0.13],
+        [stemR * 0.87, H * 0.30], [stemR * 0.78, H * 0.54], [stemR * 0.81, H * 0.78],
+        [stemR * 0.93, H * 0.92], [stemR * 1.12, H * 0.975], [stemR * 1.20, H]
+      ];
+      var stem = new THREE.Mesh(latheProfile(sp, seg), stemMat);
+      stem.castShadow = hero; stem.receiveShadow = hero;
+      g.add(stem);
+
+      // 2) skirt ring under the cap (spec 0.915H)
+      var sk = [[stemR * 0.88, H * 0.915], [stemR * 1.10, H * 0.902], [stemR * 1.38, H * 0.872], [stemR * 1.24, H * 0.852], [stemR * 0.92, H * 0.868]];
+      var skirt = new THREE.Mesh(latheProfile(sk, seg), stemMat);
+      skirt.castShadow = false;
+      g.add(skirt);
+
+      // 3) cap — lathe dome whose top follows the gameplay ellipsoid (centre H+0.05R, half-height 0.25R → top H+0.30R)
+      var capG = new THREE.Group(); capG.position.set(0, H + 0.05 * R, 0); g.add(capG);
+      var pts = [[0.90 * R, -0.055 * R], [0.955 * R, -0.040 * R], [0.992 * R, -0.018 * R], [1.0 * R, 0]];
+      for (var q = 0; q <= 18; q++) {
+        var tt = 0.994 * (1 - q / 18);
+        pts.push([tt * R, Hc * Math.sqrt(Math.max(0, 1 - tt * tt))]);
+      }
+      pts.push([0, Hc]);
+      var cap = new THREE.Mesh(latheProfile(pts, hero ? 48 : 24), capMat);
+      cap.castShadow = hero; cap.receiveShadow = true;
+      capG.add(cap);
+
+      // 4) glowing gills — fine radial lamella texture on the underside disc (gradient glow, 120 ribs)
+      var gillTex = GILL_TEX[glowHex] || (GILL_TEX[glowHex] = makeGillTexture(glowHex));
+      var gillMat = new THREE.MeshBasicMaterial({ map: gillTex, side: THREE.DoubleSide, fog: true, color: new THREE.Color().setScalar(0.62 + 0.38 * boost) });
+      var gills = new THREE.Mesh(new THREE.CircleGeometry(R * 0.93, hero ? 44 : 20), gillMat);
+      gills.rotation.x = Math.PI / 2;
+      gills.position.y = -0.032 * R;
+      gills.castShadow = false; gills.receiveShadow = false;
+      capG.add(gills);
+
+      // 5) soft halo sprite under the cap
+      var haloMat = new THREE.SpriteMaterial({ map: glowTex, color: glowCol, transparent: true, opacity: 0.16 * boost + 0.06, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      var halo = new THREE.Sprite(haloMat);
+      halo.scale.set(2.1 * R, 1.35 * R, 1); halo.position.set(0, -0.10 * R, 0);
+      capG.add(halo);
+      glowSprites.push({ mat: haloMat, base: haloMat.opacity, hero: hero });
+
+      // 6) point light for hero mushrooms (same contract as before: userData.base)
+      var pl = null;
+      if (hero) {
         var dist = spec.lighting.mushroomGlowLight.radiusFactor * R + spec.lighting.mushroomGlowLight.radiusExtraM;
-        var pl = new THREE.PointLight(lightCol, 1.15 * (M.glowBoost || 1), dist, 1.6);
-        pl.position.set(0, lightZ, 0);
-        g.add(pl); pl.userData.base = pl.intensity; pl.userData.glowColor = lightCol;
-        glowLights.push(pl);
-        mushrooms.push({ group: g, light: pl, spr: sprMat, idx: idx, R: R, H: H, pulse: 0 });
-      } else {
-        mushrooms.push({ group: g, light: null, spr: sprMat, idx: idx, R: R, H: H, pulse: 0 });
+        pl = new THREE.PointLight(glowCol, 1.15 * boost, dist, 1.6);
+        pl.position.set(0, H - 0.25 * R, 0);
+        pl.userData.base = pl.intensity; pl.userData.glowColor = glowCol;
+        g.add(pl); glowLights.push(pl);
       }
       scene.add(g);
+      mushrooms.push({ group: g, light: pl, spr: haloMat, idx: idx, R: R, H: H, pulse: 0 });
       mCaps.push({ x: M.x, y: M.y, R: R, H: H, centerZ: H + 0.05 * R, topZ: H + 0.30 * R, name: M.name, idx: idx });
     });
   }
 
   function buildTrees() {
-    var bark = stdMat(spec.palette.bark, 0.95);
-    spec.trees.forEach(function (T) {
-      var H = T.height, D = T.baseDiameter;
-      var H1 = 0.42 * H, H2 = 0.32 * H, H3 = 0.26 * H;
-      var bTex = barkTex.clone(); bTex.needsUpdate = true; bTex.repeat.set(4, Math.max(4, H / 12));
-      var mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bTex, roughness: 0.95, metalness: 0 });
-      var g = new THREE.Group(); g.position.copy(V(T.x, T.y, 0));
-      [[D, H1, 0.5 * H1], [D * 0.8, H2, H1 + 0.5 * H2], [D * 0.6, H3, H1 + H2 + 0.5 * H3]].forEach(function (s) {
-        var m = new THREE.Mesh(GEO.cyl, mat); m.scale.set(s[0], s[1], s[0]); m.position.set(0, s[2], 0); m.castShadow = true; m.receiveShadow = true; g.add(m);
-      });
-      scene.add(g);
-      trunks.push({ x: T.x, y: T.y, r: D / 2 });
+    var bMap = ASSET.tex.barkDiff ? prepTex(ASSET.tex.barkDiff, 6, 14) : null;
+    var bNor = ASSET.tex.barkNor ? prepTex(ASSET.tex.barkNor, 6, 14) : null;
+    var bArm = ASSET.tex.barkArm ? prepTex(ASSET.tex.barkArm, 6, 14) : null;
+    var mat = new THREE.MeshStandardMaterial({
+      color: bMap ? C('#8f8a7a') : C(spec.palette.bark), map: bMap, normalMap: bNor, roughnessMap: bArm,
+      roughness: 1.0, metalness: 0, normalScale: new THREE.Vector2(1.2, 1.2)
+    });
+    if (!bMap) mat.map = barkTex;
+    regEnv(mat, 0.3);
+    canopyMat = new THREE.MeshStandardMaterial({ color: C('#1c3125'), roughness: 1.0, metalness: 0, flatShading: true, emissive: C('#08150e'), emissiveIntensity: 0.4 });
+    regEnv(canopyMat, 0.2);
+    var rng = mulberry32(9917);
+    spec.trees.forEach(function (T, ti) {
+      var H = T.height, r0 = T.baseDiameter / 2;
+      var prof = [[r0 * 1.55, 0], [r0 * 1.18, H * 0.025], [r0 * 0.98, H * 0.07], [r0 * 0.86, H * 0.20], [r0 * 0.72, H * 0.55], [r0 * 0.60, H]];
+      var trunk = new THREE.Mesh(latheProfile(prof, 20), mat);
+      trunk.position.copy(V(T.x, T.y, 0));
+      trunk.rotation.y = ti * 1.3;
+      trunk.castShadow = false; trunk.receiveShadow = false;
+      scene.add(trunk);
+      trunks.push({ x: T.x, y: T.y, r: r0 });
+      // dark canopy mass high above (leaf clumps)
+      for (var c = 0; c < 6; c++) {
+        var a = rng() * TAU, rd = (0.2 + rng() * 0.7) * H * 0.15;
+        var rad = (0.16 + rng() * 0.15) * H;
+        var blob = new THREE.Mesh(GEO.sphereLo, canopyMat);
+        blob.position.set(T.x + Math.cos(a) * rd, H * (0.80 + rng() * 0.16), T.y + Math.sin(a) * rd);
+        blob.scale.set(rad * 1.3, rad * 0.62, rad * 1.3);
+        blob.rotation.y = rng() * 3;
+        blob.castShadow = false; blob.receiveShadow = false;
+        scene.add(blob);
+      }
     });
   }
 
-  function buildGroundCover() {
-    var gc = spec.groundCover; if (!gc || gc.count <= 0) return;
-    var mat = stdMat(gc.tint, 0.95);
-    var inst = new THREE.InstancedMesh(GEO.coneLo, mat, gc.count);
-    var Rng = mulberry32(((spec.mossHills.seed >>> 0) + 7919) >>> 0);
-    var creekHalf = 0.5 * spec.creek.widthM + 1.2, creekCenter = spec.creek.centerYM;
-    var dummy = new THREE.Object3D(), n = 0, maxAttempts = gc.count * 3;
-    for (var i = 0; i < maxAttempts && n < gc.count; i++) {
-      var angle = Rng() * TAU, dist = gc.minDistM + Rng() * (gc.maxDistM - gc.minDistM);
-      var x = Math.cos(angle) * dist, y = Math.sin(angle) * dist;
-      var s = gc.scaleMin + Rng() * (gc.scaleMax - gc.scaleMin);
-      var yaw = Rng() * TAU, tp = (Rng() - 0.5) * 12 * DEG, tr = (Rng() - 0.5) * 12 * DEG;
-      if (Math.abs(y - creekCenter) < creekHalf) continue;
-      dummy.position.set(x, s * 0.5, y);
-      dummy.rotation.set(tp, yaw, tr); dummy.scale.set(s, s, s); dummy.updateMatrix();
-      inst.setMatrixAt(n++, dummy.matrix);
+  /* ══════════════════════ CC0 scan vegetation / moss rocks / deadfall ══════════════════════ */
+  function partListOf(id) {
+    var parts = ASSET.models[id]; if (!parts) return [];
+    var out = []; for (var k in parts) out.push(parts[k]);
+    out.sort(function (a, b) { return a.tris - b.tris; });
+    return out;
+  }
+
+  function placeInstances(id, pts, opts) {
+    opts = opts || {};
+    var list = partListOf(id); if (!list.length || !pts.length) return 0;
+    if (opts.maxTris) { var f = list.filter(function (p) { return p.tris <= opts.maxTris; }); if (f.length) list = f; }
+    var buckets = list.map(function () { return []; });
+    var rng = opts.rng || Math.random;
+    for (var i = 0; i < pts.length; i++) {
+      var bi = Math.min(buckets.length - 1, Math.floor(Math.pow(rng(), 1.55) * buckets.length));
+      buckets[bi].push(pts[i]);
     }
-    inst.count = n; inst.instanceMatrix.needsUpdate = true; inst.frustumCulled = false; inst.castShadow = false; inst.receiveShadow = true;
-    scene.add(inst);
+    for (var b = 0; b < buckets.length; b++) {
+      var arr = buckets[b]; if (!arr.length) continue;
+      var part = list[b];
+      var im = new THREE.InstancedMesh(part.geo, part.mat, arr.length);
+      var dummy = new THREE.Object3D();
+      for (var j = 0; j < arr.length; j++) {
+        var p = arr[j];
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.ry || 0, 0);
+        dummy.scale.setScalar(p.s);
+        dummy.updateMatrix(); im.setMatrixAt(j, dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.frustumCulled = false;
+      im.castShadow = !!opts.castShadow; im.receiveShadow = true;
+      scene.add(im);
+      ASSET.tris += arr.length * part.tris;
+      ASSET.perModel[id] = (ASSET.perModel[id] || 0) + arr.length * part.tris;
+    }
+    ASSET.draws += 1;
+    ASSET.counts[id] = (ASSET.counts[id] || 0) + pts.length;
+    return pts.length;
+  }
+
+  function buildGroundCover() {
+    if (!(window.MV && MV.tex)) return;
+    var seed = (spec.mossHills.seed >>> 0);
+    var rng = mulberry32((seed ^ 0x5ca7) >>> 0);
+    function rnd(a, b) { return a + rng() * (b - a); }
+    var creekY = spec.creek.centerYM, halfW = spec.creek.widthM / 2;
+    var antC = spec.critters && spec.critters[0];
+    function inWater(x, y, m) { return Math.abs(y - creekY) < halfW + (m === undefined ? 0.6 : m); }
+    function inLog(x, y) { return Math.abs(x) < 10.5 && y > -13 && y < 64; }         // the giant log bridge rests on the ground along x=0
+    function nearAnt(x, y, pad) { return !!(antC && Math.hypot(x - antC.homeXM, y - antC.homeYM) < antC.patrolRadiusM + pad); }
+    function nearHeroStem(x, y, pad) {
+      for (var i = 0; i < spec.mushrooms.length; i++) { var M = spec.mushrooms[i]; if (Math.hypot(x - M.x, y - M.y) < 0.24 * M.capRadius + pad) return true; }
+      return false;
+    }
+    function nearTree(x, y, pad) { for (var i = 0; i < spec.trees.length; i++) { var T = spec.trees[i]; if (Math.hypot(x - T.x, y - T.y) < T.baseDiameter * 0.85 + pad) return true; } return false; }
+    function nearPickup(x, y, pad) { for (var i = 0; i < spec.pickups.length; i++) { var P = spec.pickups[i]; if (Math.hypot(x - P.x / 100, y - P.y / 100) < pad) return true; } return false; }
+    function zAt(x, y) { var h = hillsSurfaceZ(x, y); return h > -Infinity ? Math.max(0, h) : 0; }
+    function onHill(x, y) { return hillsSurfaceZ(x, y) > 0.25; }
+
+    function randPts(n, xr, yr, sMin, sMax, avoid) {
+      var out = [], tries = 0;
+      while (out.length < n && tries < n * 80) {
+        tries++;
+        var x = rnd(xr[0], xr[1]), y = rnd(yr[0], yr[1]);
+        if (avoid && avoid(x, y)) continue;
+        var s = rnd(sMin, sMax);
+        out.push({ x: x, y: zAt(x, y) - 0.02 * s, z: y, ry: rng() * TAU, s: s });
+      }
+      return out;
+    }
+    var gAv = function (x, y) { return inWater(x, y) || inLog(x, y) || nearPickup(x, y, 0.8) || nearHeroStem(x, y, 0.3) || nearTree(x, y, 0.5); };
+    var fAv = function (x, y) { return inWater(x, y) || inLog(x, y) || nearPickup(x, y, 1.2) || nearHeroStem(x, y, 0.5) || nearTree(x, y, 1); };
+
+    // ferns — creek banks, clearing ring around the start, hero-stem rings, mossy hills
+    var fernPts = [];
+    fernPts = fernPts.concat(randPts(15, [-42, 42], [-30, creekY - halfW - 0.8], 2.1, 3.6, fAv));
+    fernPts = fernPts.concat(randPts(12, [-58, 58], [creekY + halfW + 1.2, creekY + halfW + 12], 2.1, 3.6, fAv));
+    fernPts = fernPts.concat(randPts(18, [-80, 80], [-70, 80], 2.1, 3.8, fAv));           // wide ring so every direction has undergrowth
+    for (var hi = 0; hi < spec.mossHills.heroMushroomCount; hi++) {
+      var M = spec.mushrooms[hi];
+      for (var fj = 0; fj < 4; fj++) {
+        var a = rng() * TAU, rr = (0.34 + rng() * 0.22) * M.capRadius;
+        var fx = M.x + Math.cos(a) * rr, fy = M.y + Math.sin(a) * rr;
+        if (inWater(fx, fy, 1) || inLog(fx, fy) || nearTree(fx, fy, 0.5)) continue;
+        fernPts.push({ x: fx, y: zAt(fx, fy) - 0.05, z: fy, ry: rng() * TAU, s: rnd(2.4, 4.2) });
+      }
+    }
+    fernPts = fernPts.concat(randPts(16, [-140, 140], [-140, 80], 2.2, 3.6, function (x, y) { return !onHill(x, y) || inWater(x, y) || nearTree(x, y, 1) || nearHeroStem(x, y, 1.5); }));
+    placeInstances('fern_02', fernPts, { rng: rng, maxTris: 2300 });
+    // dense undergrowth ring right around the start clearing (cheapest fern variants only)
+    placeInstances('fern_02', randPts(30, [-34, 34], [-38, -13], 1.8, 3.3, fAv), { rng: rng, maxTris: 850 });
+    placeInstances('fern_02', randPts(13, [-34, -10.5], [-13, 7.6], 1.8, 3.3, fAv), { rng: rng, maxTris: 850 });
+    placeInstances('fern_02', randPts(13, [10.5, 34], [-13, 7.6], 1.8, 3.3, fAv), { rng: rng, maxTris: 850 });
+
+    // grass tufts
+    placeInstances('grass_medium_02', randPts(36, [-42, 42], [-30, creekY - halfW - 0.4], 2.4, 4.6, gAv), { rng: rng });
+    placeInstances('grass_medium_02', randPts(34, [-34, 34], [-38, -13], 3.0, 5.6, gAv), { rng: rng, maxTris: 800 });
+    placeInstances('grass_medium_02', randPts(15, [-34, -10.5], [-13, 7.6], 3.0, 5.6, gAv), { rng: rng, maxTris: 800 });
+    placeInstances('grass_medium_02', randPts(15, [10.5, 34], [-13, 7.6], 3.0, 5.6, gAv), { rng: rng, maxTris: 800 });
+    placeInstances('grass_medium_02', randPts(14, [-50, 50], [creekY + halfW + 0.6, creekY + halfW + 10], 2.4, 4.4, gAv), { rng: rng });
+    placeInstances('grass_medium_02', randPts(22, [-85, 85], [-75, 85], 2.4, 4.4, gAv), { rng: rng });
+    placeInstances('grass_medium_01', randPts(32, [-44, 44], [-32, creekY - halfW - 0.4], 2.2, 4.2, gAv), { rng: rng, maxTris: 1700 });
+    placeInstances('grass_medium_01', randPts(14, [-54, 54], [creekY + halfW + 0.6, creekY + halfW + 10], 2.2, 4.0, gAv), { rng: rng, maxTris: 1700 });
+    placeInstances('grass_medium_01', randPts(16, [-85, 85], [-75, 85], 2.2, 4.2, gAv), { rng: rng, maxTris: 1700 });
+    placeInstances('grass_medium_02', randPts(16, [-130, 130], [-130, 70], 2.2, 4.0, function (x, y) { return !onHill(x, y) || inWater(x, y) || nearTree(x, y, 0.5) || nearHeroStem(x, y, 1); }), { rng: rng });
+
+    // shrubs — mid-ground clumps near the banks & clearing edges
+    var shrubs = [
+      { x: -23, y: 4.5, s: 1.9 }, { x: 25, y: 46.5, s: 1.7 }, { x: -39, y: 48.5, s: 2.2 }, { x: 52, y: -6.0, s: 1.8 },
+      { x: 13, y: 52.0, s: 1.6 }, { x: -45, y: -14, s: 2.0 }, { x: -15, y: 52.5, s: 1.5 }, { x: -29, y: -22, s: 1.7 },
+      { x: 18, y: -24, s: 1.5 }
+    ];
+    placeInstances('shrub_02', shrubs.map(function (p) { return { x: p.x, y: 0, z: p.y, ry: rng() * TAU, s: p.s }; }), { rng: rng, castShadow: true });
+
+    // mossy boulders — big landmarks on the banks
+    var rocks1 = [
+      { x: -16.5, y: 4.2, s: 1.25, ry: 0.4 }, { x: 19.5, y: 45.8, s: 1.05, ry: 2.1 },
+      { x: -43, y: 45.2, s: 1.55, ry: 1.1 }, { x: 55, y: -3.0, s: 1.2, ry: 3.0 },
+      { x: 40, y: 50.5, s: 1.3, ry: 4.2 }, { x: -24, y: -19, s: 1.1, ry: 5.0 }
+    ];
+    placeInstances('rock_moss_set_01', rocks1.map(function (p) { return { x: p.x, y: -0.15 * p.s, z: p.y, ry: p.ry, s: p.s }; }), { rng: rng, castShadow: true, maxTris: 12000 });
+
+    // creek rocks — stream bed and banks
+    var rocks2 = [
+      { x: -25, y: 25.6, s: 1.7, ry: 0.3 }, { x: 14, y: 30, s: 1.3, ry: 1.4 }, { x: 26, y: 32, s: 1.5, ry: 2.6 },
+      { x: -12, y: 22, s: 1.1, ry: 0.9 }, { x: 44, y: 27, s: 1.4, ry: 3.4 }, { x: -40, y: 21, s: 1.8, ry: 1.9 },
+      { x: 11, y: 36, s: 1.2, ry: 5.1 }, { x: -14, y: 32.5, s: 1.0, ry: 4.0 }
+    ];
+    placeInstances('rock_moss_set_02', rocks2.map(function (p) { return { x: p.x, y: -0.18 * p.s, z: p.y, ry: p.ry, s: p.s }; }), { rng: rng, castShadow: true, maxTris: 10000 });
+
+    // deadfall logs — real CC0 scan (4.05 m long at s=1)
+    var logs = [
+      { x: -31, y: 0.8, s: 2.7, ry: 1.35 }
+    ];
+    placeInstances('dead_tree_trunk_02', logs.map(function (p) { return { x: p.x, y: 0.05, z: p.y, ry: p.ry, s: p.s }; }), { rng: rng, castShadow: true });
+
+    // tree stump
+    placeInstances('tree_stump_01', [{ x: -15.5, y: -0.08, z: -7.5, ry: 0.7, s: 3.0 }], { rng: rng, castShadow: true });
+  }
+
+  /* drifting glowing spores around the player */
+  function buildSpores() {
+    if (!(window.MV && MV.tex)) return;
+    var N = 170;
+    var geo = new THREE.BufferGeometry();
+    var pos = new Float32Array(N * 3);
+    sporeData = new Float32Array(N * 4);
+    for (var i = 0; i < N; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 34;
+      pos[i * 3 + 1] = 0.4 + Math.random() * 9;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 34;
+      sporeData[i * 4] = (Math.random() - 0.5) * 0.35;
+      sporeData[i * 4 + 1] = 0.10 + Math.random() * 0.28;
+      sporeData[i * 4 + 2] = (Math.random() - 0.5) * 0.35;
+      sporeData[i * 4 + 3] = Math.random() * 6.28;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var mat = new THREE.PointsMaterial({
+      size: 0.15, map: MV.tex.dustSprite(), transparent: true, opacity: 0.5, depthWrite: false,
+      blending: THREE.AdditiveBlending, color: C('#ffd79a'), sizeAttenuation: true, fog: false
+    });
+    spores = new THREE.Points(geo, mat);
+    spores.frustumCulled = false;
+    scene.add(spores);
+  }
+
+  function updateSpores(dt) {
+    if (!spores || !state) return;
+    spores.position.set(state.pos.x, 0, state.pos.y);
+    var arr = spores.geometry.attributes.position.array, t = state.anim.time;
+    var n = sporeData.length / 4;
+    for (var i = 0; i < n; i++) {
+      var i3 = i * 3, i4 = i * 4;
+      arr[i3] += (sporeData[i4] + Math.sin(t * 0.6 + sporeData[i4 + 3]) * 0.22) * dt;
+      arr[i3 + 1] += (sporeData[i4 + 1] * 0.5 + Math.sin(t * 0.9 + sporeData[i4 + 3] * 1.7) * 0.12) * dt;
+      arr[i3 + 2] += (sporeData[i4 + 2] + Math.cos(t * 0.5 + sporeData[i4 + 3]) * 0.22) * dt;
+      if (arr[i3] > 17) arr[i3] = -17; else if (arr[i3] < -17) arr[i3] = 17;
+      if (arr[i3 + 2] > 17) arr[i3 + 2] = -17; else if (arr[i3 + 2] < -17) arr[i3 + 2] = 17;
+      if (arr[i3 + 1] > 10) arr[i3 + 1] = 0.4; else if (arr[i3 + 1] < 0.1) arr[i3 + 1] = 9.5;
+    }
+    spores.geometry.attributes.position.needsUpdate = true;
   }
 
   function buildPickups() {
@@ -383,7 +831,9 @@
 
   /* ══════════════════════ explorer character (26 parts) ══════════════════════ */
   function buildCharacter() {
-    var MESH = { cube: 'box', sphere: 'sphere', cylinder: 'cyl', cone: 'cone' };
+    // BUG FIX (v2): PartDefs names the cylinder mesh 'cyl' (not 'cylinder'), so the old table lookup returned undefined
+    // → `new THREE.Mesh(undefined, mat)` fell back to an EMPTY BufferGeometry and all 11 cylinder parts (coat·neck·scarf·arms·belt·legs·blanket) vanished.
+    var MESH = { cube: 'box', sphere: 'sphere', cyl: 'cyl', cone: 'cone' };
     var PB = 0, PAL = 1, PAR = 2, PLL = 3, PLR = 4;
     // [name, mesh, parent, loc(cm UE x,y,z), rot? , scale(UE x,y,z), rgb, rough]
     var P = [
@@ -432,14 +882,17 @@
       var loc = D[3], sc = D[5];
       m.position.set(-loc[1] / 100, loc[2] / 100, loc[0] / 100);
       m.scale.set(sc[1], sc[2], sc[0]);
-      if (D[4]) m.rotation.z = D[4][1] * DEG;
+      if (D[4]) m.rotation.z = -D[4][1] * DEG; // UE Roll (X axis) maps to three +Z with flipped sign under (x=-ue_y, y=ue_z, z=ue_x)
       m.castShadow = true; m.receiveShadow = false;
       parents[D[2]].add(m); parts[D[0]] = m;
       if (isLantern) {
         var pl = new THREE.PointLight(C('#ffb464'), 1.5, spec.lighting.characterLight.attenuationRadiusM, 1.3);
         pl.position.copy(m.position);
         parents[D[2]].add(pl);
-        charRig = charRig || {}; charRig.lanternLight = pl;
+        var spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: C('#ffb45a'), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+        spr.scale.set(0.6, 0.6, 1); spr.position.copy(m.position); spr.position.z += 0.03;
+        parents[D[2]].add(spr);
+        charRig = charRig || {}; charRig.lanternLight = pl; charRig.lanternSprite = spr;
       }
     });
     root.add(body);
@@ -452,6 +905,13 @@
   function buildAnt() {
     var cs = spec.critters && spec.critters[0]; if (!cs) return;
     var MAT = { chitin: stdMat('#3a2414', 0.5), dark: stdMat('#24160c', 0.45), joint: stdMat('#5a3a1e', 0.75), eye: stdMat('#080808', 0.15) };
+    if (window.MV && MV.tex) {   // CC0-free procedural chitin texture (MV.tex.chitinTextures) on the body plates
+      var chit = MV.tex.chitinTextures(3);
+      MAT.chitin.map = chit.map; MAT.chitin.normalMap = chit.normalMap; MAT.chitin.color = C('#d2ac80'); MAT.chitin.roughness = 0.42; MAT.chitin.normalScale = new THREE.Vector2(1.0, 1.0);
+      MAT.dark.map = chit.map; MAT.dark.normalMap = chit.normalMap; MAT.dark.color = C('#a07a54'); MAT.dark.roughness = 0.4; MAT.dark.normalScale = new THREE.Vector2(1.0, 1.0);
+      MAT.joint.map = chit.map; MAT.joint.normalMap = chit.normalMap; MAT.joint.color = C('#b58c60'); MAT.joint.roughness = 0.6; MAT.joint.normalScale = new THREE.Vector2(1.0, 1.0);
+      regEnv(MAT.chitin, 0.5); regEnv(MAT.dark, 0.45); regEnv(MAT.joint, 0.4);
+    }
     var root = new THREE.Group();
     function part(geo, mat, px, py, pz, sx, sy, sz, shadow) {
       var m = new THREE.Mesh(geo, mat);
@@ -551,23 +1011,26 @@
     dayInfo.toSun.copy(toSun);
     // sun light
     sun.position.copy(toSun).multiplyScalar(420).add(sun.target.position);
-    sun.intensity = lerp(0.3, 2.45, dayAlpha);
-    if (fill) fill.intensity = lerp(0.1, 0.36, dayAlpha);
+    sun.intensity = lerp(0.28, 2.0, dayAlpha);
+    if (fill) fill.intensity = lerp(0.08, 0.22, dayAlpha);
     var dayCol = C(L.sun.color), nightCol = C(dn.nightSunColor);
     sun.color.copy(nightCol).lerp(dayCol, dayAlpha);
-    hemi.intensity = lerp(0.18, 0.6, dayAlpha);
-    hemi.color.copy(C('#5d7ea6')).lerp(C('#bfe6d6'), dayAlpha);
+    hemi.intensity = lerp(0.12, 0.34, dayAlpha);
+    hemi.color.copy(C('#4d6f96')).lerp(C('#a9cfbf'), dayAlpha);
     hemi.groundColor.copy(C('#0c1420')).lerp(C('#1c2a16'), dayAlpha);
     // fog
-    var fogDay = C('#4f7f6d'), fogNight = C(dn.nightFogColor);
+    var fogDay = C('#3e6a5a'), fogNight = C(dn.nightFogColor);
     scene.fog.color.copy(fogNight).lerp(fogDay, dayAlpha);
-    scene.fog.density = lerp(0.0032, 0.0018, dayAlpha);
-    if (renderer) renderer.toneMappingExposure = lerp(0.8, 0.88, dayAlpha);
+    scene.fog.density = lerp(0.0036, 0.0023, dayAlpha);
+    if (renderer) renderer.toneMappingExposure = lerp(0.58, 0.72, dayAlpha);
+    // HDRI environment light follows the time of day
+    var envK = lerp(0.10, 0.85, dayAlpha);
+    for (var ei = 0; ei < ASSET.envMats.length; ei++) ASSET.envMats[ei].m.envMapIntensity = ASSET.envMats[ei].base * envK;
     // sky
     var u = skyUniforms;
-    u.uTop.value.copy(new THREE.Color('#080f22')).lerp(new THREE.Color('#33666d'), dayAlpha);
-    u.uHor.value.copy(new THREE.Color('#141e34')).lerp(new THREE.Color('#aebc8a'), dayAlpha);
-    u.uGround.value.copy(new THREE.Color('#0a101c')).lerp(new THREE.Color('#25362b'), dayAlpha);
+    u.uTop.value.copy(new THREE.Color('#070d1e')).lerp(new THREE.Color('#1c4a55'), dayAlpha);
+    u.uHor.value.copy(new THREE.Color('#121b30')).lerp(new THREE.Color('#cdbb8c'), dayAlpha);
+    u.uGround.value.copy(new THREE.Color('#090f1a')).lerp(new THREE.Color('#1e2e26'), dayAlpha);
     u.uSunCol.value.copy(new THREE.Color('#8fa8ff')).lerp(new THREE.Color('#ffd9a0'), dayAlpha);
     u.uSunDir.value.copy(toSun);
     u.uDay.value = dayAlpha; u.uNight.value = 1 - dayAlpha;
@@ -791,6 +1254,7 @@
   function applyLantern() {
     if (!charRig) return;
     if (charRig.lanternLight) charRig.lanternLight.visible = state.lantern;
+    if (charRig.lanternSprite) charRig.lanternSprite.visible = state.lantern;
     if (charRig.parts.BodyLantern) charRig.parts.BodyLantern.material.emissiveIntensity = state.lantern ? 2.4 : 0.12;
   }
   function popcount(mask) { var c = 0; for (var i = 0; i < 30; i++) if (mask & (1 << i)) c++; return c; }
@@ -910,9 +1374,12 @@
       var breath = Math.sin(A.time * (TAU / 3.2));
       var armZ = 0.34 + 0.007 * breath * (1 - A.blend);
       R.armL.position.y = armZ; R.armR.position.y = armZ;
-      if (R.parts.BodyScarfTail) R.parts.BodyScarfTail.rotation.z = (-18 + 12 * swing * A.blend) * DEG;
-      if (R.parts.BodyPack) R.parts.BodyPack.rotation.z = (3 * swing * A.blend) * DEG;
+      if (R.parts.BodyScarfTail) R.parts.BodyScarfTail.rotation.z = (18 - 12 * swing * A.blend) * DEG;
+      if (R.parts.BodyPack) R.parts.BodyPack.rotation.z = -(3 * swing * A.blend) * DEG;
     }
+    // creek shimmer + drifting spores
+    if (waterNormal) { waterNormal.offset.x = (waterNormal.offset.x + dt * 0.010) % 1; waterNormal.offset.y = (waterNormal.offset.y + dt * 0.028) % 1; }
+    if (spores) updateSpores(dt);
     // mushroom pulse decay
     for (var i = 0; i < mushrooms.length; i++) if (mushrooms[i].pulse > 0) mushrooms[i].pulse = Math.max(0, mushrooms[i].pulse - dt * 1.6);
     // camera
@@ -1279,33 +1746,45 @@
       state = freshState();
       var coarse = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints > 0 && window.innerWidth < 1100);
       state.quality = coarse ? 1 : 2;
-      buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildGroundCover(); buildPickups();
-      buildCharacter(); buildAnt();
-      state.collected = [];
-      wireUI();
-      applyQuality(); applyLantern(); updateSun(0); updateVisuals(0); updateHUD();
-      ready = true;
-      var save = readSave();
-      btn.disabled = false;
-      btn.textContent = save ? '▶ 처음부터 새로 시작' : '▶ 시작하기';
-      if (save) {
-        $('btnContinue').style.display = '';
-        var dt = new Date(save.savedAt || Date.now());
-        var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
-        note.textContent = '이어하기 저장 있음 — ' + p2(dt.getMonth() + 1) + '/' + p2(dt.getDate()) + ' ' + p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ' · 도감 ' + popcount(save.codexMask || 0) + '/8 · ' + (spec.version) + ' 데이터';
-      } else {
-        note.textContent = 'world_spec.json ' + spec.version + ' (schema ' + spec.schemaVersion + ') 로드 완료 · 버섯 ' + spec.mushrooms.length + ' · 나무 ' + spec.trees.length + ' · 픽업 ' + spec.pickups.length + ' · 이끼 포기 ' + spec.groundCover.count + ' · 언덕 ' + hills.length;
-      }
-      window.MAVOR = {
-        get state() { return state; }, get spec() { return spec; }, get ready() { return ready; }, get started() { return started; }, get menuOpen() { return menuOpen; }, get paused() { return paused; },
-        hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms,
-        teleport: function (x, y, z) { state.pos.x = x; state.pos.y = y; state.pos.z = z; state.vel.x = state.vel.y = state.vel.z = 0; state.grounded = true; },
-        look: function (yawDeg, pitchDeg) { state.yaw = yawDeg * DEG; state.pitch = (pitchDeg || 0) * DEG; },
-        save: saveProgress, reset: resetProgress, openMenu: openMenu, closeMenu: closeMenu, interact: interact, use: useSelected, plant: plantSeed,
-        setScan: setScanHeld, jump: function () { jumpQueued = true; }, version: spec.version
-      };
-      lastFrame = performance.now() / 1000;
-      requestAnimationFrame(frame);
+      note.textContent = 'CC0 스캔 에셋 로딩 중… (PBR 지면·나무결·고사리·풀·이끼 바위·고목·그루터기·HDRI)';
+      return loadAllAssets().then(function () {
+        setupEnvironment();
+        buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildGroundCover(); buildPickups();
+        buildCharacter(); buildAnt(); buildSpores();
+        state.collected = [];
+        wireUI();
+        applyQuality(); applyLantern(); updateSun(0); updateVisuals(0); updateHUD();
+        ready = true;
+        var save = readSave();
+        btn.disabled = false;
+        btn.textContent = save ? '▶ 처음부터 새로 시작' : '▶ 시작하기';
+        if (save) {
+          $('btnContinue').style.display = '';
+          var dt = new Date(save.savedAt || Date.now());
+          var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+          note.textContent = '이어하기 저장 있음 — ' + p2(dt.getMonth() + 1) + '/' + p2(dt.getDate()) + ' ' + p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ' · 도감 ' + popcount(save.codexMask || 0) + '/8 · ' + (spec.version) + ' 데이터';
+        } else {
+          var cc = [];
+          if (ASSET.tex.groundDiff) cc.push('지면 PBR');
+          if (ASSET.tex.barkDiff) cc.push('통나무 껍질 PBR');
+          if (ASSET.hdr) cc.push('HDRI');
+          var nm = 0; for (var kk in ASSET.models) nm++;
+          if (nm) cc.push('실제 스캔 ' + nm + '종');
+          note.textContent = 'world_spec.json ' + spec.version + ' (schema ' + spec.schemaVersion + ') · 버섯 ' + spec.mushrooms.length + ' · 나무 ' + spec.trees.length + ' · 픽업 ' + spec.pickups.length + ' · 언덕 ' + hills.length + (cc.length ? ' · CC0 ' + cc.join(' + ') : '');
+        }
+        window.MAVOR = {
+          get state() { return state; }, get spec() { return spec; }, get ready() { return ready; }, get started() { return started; }, get menuOpen() { return menuOpen; }, get paused() { return paused; },
+          hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms,
+          scene: scene, camera: camera, get charRig() { return charRig; }, asset: ASSET,
+          stats: function () { return { missing: ASSET.missing, instTris: ASSET.tris, perModel: ASSET.perModel, counts: ASSET.counts, models: Object.keys(ASSET.models).length, envMats: ASSET.envMats.length }; },
+          teleport: function (x, y, z) { state.pos.x = x; state.pos.y = y; state.pos.z = z; state.vel.x = state.vel.y = state.vel.z = 0; state.grounded = true; },
+          look: function (yawDeg, pitchDeg) { state.yaw = yawDeg * DEG; state.pitch = (pitchDeg || 0) * DEG; },
+          save: saveProgress, reset: resetProgress, openMenu: openMenu, closeMenu: closeMenu, interact: interact, use: useSelected, plant: plantSeed,
+          setScan: setScanHeld, jump: function () { jumpQueued = true; }, version: spec.version
+        };
+        lastFrame = performance.now() / 1000;
+        requestAnimationFrame(frame);
+      });
     }).catch(function (err) {
       console.error(err);
       btn.textContent = '불러오기 실패';
