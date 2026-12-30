@@ -1,6 +1,7 @@
-/* MICROVERSE v0.8.2 — 임시 웹 플레이 테스트판 (WebGL / three r128) · v4: Traveler (리깅 + Idle/Walk/Run/Jump)
+/* MICROVERSE v0.8.3 — 임시 웹 플레이 테스트판 (WebGL / three r128) · Traveler (리깅 + Idle/Walk/Run/Jump) · 이끼 숲 개편
    Honest WebGL playtest build: NOT an Unreal Engine 5.9 render.
-   World data: world_spec.json (version 0.8.2, schemaVersion 8) — single source of truth.
+   World data: world_spec.json (version 0.8.3, schemaVersion 8) — single source of truth.
+   v0.8.3: 달리기 5.5 / 걷기 1.8 m/s(애니 배속 = 속도/보폭), HDRI 하늘 돔 + 빛줄기, 숲 밀도(고사리·풀·이끼·덤불·바위·나무 수백 그루), 버섯 갓·아가미 개편.
    v0.8.2: player{characterId:'traveler', characters[{id, glb, nativeHeightM, nativeCentered, clips{idle,walk,run,jump}}]}.
            GLB 내장 4클립(30fps) + crossFade 전환 + 보폭↔속도 동기화(timeScale = 속도 / nativeSpeedMps) + 접지 그림자 블롭.
            glb 가 비어 있으면 요청 없이 26파츠 절차 탐험가(폴백) 그대로.
@@ -21,8 +22,9 @@
   var SAVE_KEY = 'mavor_web_save_v070';
   var RESET_CONFIRM_MS = 6000;
   var CAPSULE_HALF = 0.88, CAPSULE_RADIUS = 0.34;
-  // v0.8.2: Traveler 클립 보폭에 맞춘 이동 속도(Walk 클립 native 1.10 m/s, Run 2.10 m/s → timeScale 1.36 / 1.67)
-  var WALK_SPEED = 1.5, SPRINT_SPEED = 3.5, JUMP_VEL = 4.3, GRAVITY = 9.8;
+  // v0.8.3: 이동 속도 — 걷기 1.8 / 달리기 5.5 m/s (world_spec.json player.walkSpeedMps / sprintSpeedMps 가 있으면 그 값).
+  //   애니 배속 = 현재 속도 / 클립 고유 속도(Walk 1.49 · Run 3.21 m/s → 1.21 / 1.71 배).
+  var WALK_SPEED = 1.8, SPRINT_SPEED = 5.5, JUMP_VEL = 4.7, GRAVITY = 9.8;
   var EYE_HEIGHT = 1.55; // camera focus height above capsule centre is 0 (UE boom attaches to capsule)
   var CAM_DIST = 4.0, CAM_FOV = 70;
 
@@ -95,8 +97,9 @@
   }
 
   /* ══════════════════════ CC0 scan assets (Poly Haven — local cache in assets/) ══════════════════════ */
-  var SCAN_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02', 'rock_moss_set_01', 'rock_moss_set_02', 'dead_tree_trunk_02', 'tree_stump_01'];
-  var ALPHA_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02'];
+  var SCAN_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02', 'rock_moss_set_01', 'rock_moss_set_02', 'dead_tree_trunk_02', 'tree_stump_01',
+    'moss_01', 'nettle_plant', 'boulder_01', 'single_root'];   // v0.8.3: UE 와 같은 CC0 12종
+  var ALPHA_IDS = ['fern_02', 'grass_medium_01', 'grass_medium_02', 'shrub_02', 'moss_01', 'nettle_plant'];
 
   function loadHDR(url) {
     return new Promise(function (res, rej) {
@@ -152,7 +155,7 @@
     ].forEach(function (d) {
       jobs.push(tex(d[1], d[2]).then(function (t) { ASSET.tex[d[0]] = t; }).catch(function () { ASSET.missing.push(d[0]); }));
     });
-    jobs.push(loadHDR('assets/hdri/mossy_forest_1k.hdr').then(function (t) { ASSET.hdr = t; }).catch(function () { ASSET.missing.push('hdr'); }));
+    jobs.push(loadHDR('assets/hdri/mossy_forest_2k.hdr').then(function (t) { ASSET.hdr = t; }).catch(function () { ASSET.missing.push('hdr'); return loadHDR('assets/hdri/mossy_forest_1k.hdr').then(function (t2) { ASSET.hdr = t2; }); }).catch(function () { ASSET.missing.push('hdr'); }));
 
     return Promise.all(jobs).then(function () {
       // vegetation: the Poly Haven gltf points alphaMode MASK at a jpg without alpha → wire the alpha png by hand
@@ -188,6 +191,8 @@
       ASSET.envRT = envRT;
       pmrem.dispose();
       ASSET.hdr.encoding = THREE.LinearEncoding;
+      try { ASSET.hdr.generateMipmaps = true; ASSET.hdr.minFilter = THREE.LinearMipmapLinearFilter; ASSET.hdr.magFilter = THREE.LinearFilter; ASSET.hdr.needsUpdate = true; } catch (e) {}
+      if (skyUniforms) { skyUniforms.uHdr.value = ASSET.hdr; skyUniforms.uHdrOn.value = 1; }   // v0.8.3: HDRI 하늘 돔
     } catch (err) { ASSET.missing.push('pmrem'); }
   }
 
@@ -266,6 +271,44 @@
     var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
   }
 
+  var GILL_RIB = {};
+  function makeGillRibTexture(glowHex) {
+    // v0.8.3: 갓 아랫면(원뿔 라테)용 방사형 주름 텍스처 — u = 둘레(주름 120장), v = 반지름(0 줄기 안쪽 → 1 갓 가장자리)
+    var W = 1024, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
+    var rgb = hexRgb(glowHex);
+    function col(k, w) {
+      var R = Math.round(clamp((rgb[0] * (1 - w) + 255 * w) * k, 0, 255));
+      var G = Math.round(clamp((rgb[1] * (1 - w) + 255 * w) * k, 0, 255));
+      var B = Math.round(clamp((rgb[2] * (1 - w) + 255 * w) * k, 0, 255));
+      return 'rgb(' + R + ',' + G + ',' + B + ')';
+    }
+    var gr = g.createLinearGradient(0, 0, 0, H);   // y=0(top) = v=1 = 바깥 가장자리
+    gr.addColorStop(0.00, col(0.52, 0.02));
+    gr.addColorStop(0.10, col(1.00, 0.16));
+    gr.addColorStop(0.38, col(1.00, 0.10));
+    gr.addColorStop(0.70, col(0.80, 0.04));
+    gr.addColorStop(0.92, col(0.50, 0.00));
+    gr.addColorStop(1.00, col(0.30, 0.00));
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    var N = 120;
+    for (var i = 0; i < N; i++) {
+      var x0 = (i / N) * W, pw = W / N;
+      // lamella plate: bright blade + dark groove
+      var lg = g.createLinearGradient(x0, 0, x0 + pw, 0);
+      lg.addColorStop(0.00, 'rgba(0,0,0,0.55)');
+      lg.addColorStop(0.30, 'rgba(255,255,255,0.10)');
+      lg.addColorStop(0.62, 'rgba(255,255,255,0.26)');
+      lg.addColorStop(0.85, 'rgba(255,255,255,0.08)');
+      lg.addColorStop(1.00, 'rgba(0,0,0,0.55)');
+      g.fillStyle = lg; g.fillRect(x0, 0, pw + 1, H);
+    }
+    var vg = g.createLinearGradient(0, 0, 0, H);
+    vg.addColorStop(0, 'rgba(0,0,0,0.35)'); vg.addColorStop(0.35, 'rgba(0,0,0,0)');
+    vg.addColorStop(0.85, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+
   /* ══════════════════════ renderer / scene ══════════════════════ */
   function setupRenderer() {
     var canvas = $('scene');
@@ -291,14 +334,23 @@
     skyUniforms = {
       uTop: { value: new THREE.Color('#4d8580') }, uHor: { value: new THREE.Color('#d9cf9c') },
       uGround: { value: new THREE.Color('#33463a') }, uSunDir: { value: new THREE.Vector3(0, 0.3, -1) },
-      uSunCol: { value: new THREE.Color('#ffd9a0') }, uDay: { value: 1 }, uNight: { value: 0 }
+      uSunCol: { value: new THREE.Color('#ffd9a0') }, uDay: { value: 1 }, uNight: { value: 0 },
+      // v0.8.3: CC0 HDRI(mossy_forest) 하늘 돔 — 낮이면 HDRI, 밤이면 절차 그라디언트+별
+      uHdr: { value: null }, uHdrOn: { value: 0 }, uSkyYaw: { value: 0.0 }, uHdrExp: { value: 0.62 },
+      uFogCol: { value: new THREE.Color('#5c8672') }
     };
     var mat = new THREE.ShaderMaterial({
       uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv; }',
       fragmentShader: [
         'varying vec3 vDir; uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uGround; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uDay; uniform float uNight;',
+        'uniform sampler2D uHdr; uniform float uHdrOn; uniform float uSkyYaw; uniform float uHdrExp; uniform vec3 uFogCol;',
         'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }',
+        'vec3 hdrSample(vec3 d){',
+        '  vec2 uv; uv.y = asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5;',
+        '  uv.x = atan(d.z, d.x) / 6.2831853 + 0.5 + uSkyYaw;',
+        '  return texture2D(uHdr, uv).rgb;',
+        '}',
         'void main(){',
         '  vec3 d = normalize(vDir);',
         '  float h = d.y;',
@@ -308,6 +360,15 @@
         '  col += uSunCol * (pow(sd, 1400.0)*4.0 + pow(sd, 40.0)*0.34 + pow(sd, 4.0)*0.12) * (0.2 + 0.8*uDay);',
         '  float star = step(0.9975, hash(floor(d.xz*260.0 + d.y*97.0))) * uNight * smoothstep(0.02, 0.3, h);',
         '  col += vec3(0.9,0.95,1.0) * star * 0.85;',
+        '  if (uHdrOn > 0.5) {',
+        '    vec3 hd = hdrSample(d) * uHdrExp * vec3(1.12, 1.02, 0.76);',
+        '    hd = hd / (1.0 + hd);',
+        '    hd = pow(max(hd, 0.0), vec3(0.4545));',
+        '    float mist = smoothstep(0.30, 0.02, h);',
+        '    hd = mix(hd, uFogCol, mist * 0.72);',
+        '    hd = mix(hd, vec3(dot(hd, vec3(0.30, 0.52, 0.18))), 0.18);',
+        '    col = mix(col, hd, uHdrOn * smoothstep(0.10, 0.55, uDay));',
+        '  }',
         '  gl_FragColor = vec4(col, 1.0);',
         '}'].join('\n')
     });
@@ -379,7 +440,7 @@
     var geo = new THREE.PlaneGeometry(S, S, SEG, SEG);
     geo.rotateX(-Math.PI / 2);
     var pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
-    var cMoss = C('#78a65c'), cGrass = C('#547f50'), cDry = C('#8a7f59'), cWet = C('#395b4b');
+    var cMoss = C('#6fa455'), cGrass = C('#3d6b42'), cDry = C('#776c48'), cWet = C('#25463c');   // v0.8.3: 이끼 숲 톤 (짙은 초록)
     var tmp = new THREE.Color();
     var fbm = (window.MV && MV.tex && MV.tex.fbm) ? MV.tex.fbm : function () { return 0.5; };
     for (var i = 0; i < pos.count; i++) {
@@ -391,7 +452,7 @@
       tmp.lerp(cDry, clamp((n2 - 0.52) * 2.2, 0, 1) * 0.45);
       var wet = 1 - clamp((Math.abs(z - spec.creek.centerYM) - spec.creek.widthM * 0.38) / 16, 0, 1);
       tmp.lerp(cWet, wet * 0.8);
-      var k = 0.80 + 0.34 * n3 + 0.16 * (n2 - 0.5);
+      var k = 0.72 + 0.42 * n3 + 0.22 * (n2 - 0.5);
       col[i * 3] = tmp.r * k; col[i * 3 + 1] = tmp.g * k; col[i * 3 + 2] = tmp.b * k;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -485,8 +546,8 @@
     hills = computeHills();
     var hMap = ASSET.tex.groundDiff ? prepTex(ASSET.tex.groundDiff, 4, 2) : null;
     var hNor = ASSET.tex.groundNor ? prepTex(ASSET.tex.groundNor, 4, 2) : null;
-    var matLow = new THREE.MeshStandardMaterial({ color: C('#5d7f48'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
-    var matHigh = new THREE.MeshStandardMaterial({ color: C('#77934f'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
+    var matLow = new THREE.MeshStandardMaterial({ color: C('#4f7444'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
+    var matHigh = new THREE.MeshStandardMaterial({ color: C('#6b8c48'), roughness: 1.0, metalness: 0, map: hMap, normalMap: hNor, normalScale: new THREE.Vector2(0.8, 0.8) });
     regEnv(matLow, 0.3); regEnv(matHigh, 0.3);
     hills.forEach(function (h) {
       var mat = (h.tint > 0.5 ? matHigh : matLow);
@@ -526,12 +587,13 @@
 
       var capMat = new THREE.MeshStandardMaterial({
         map: capT.map, normalMap: capT.normalMap, emissiveMap: capT.emissiveMap, emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.22 + 0.55 * boost, roughness: 0.66, metalness: 0, normalScale: new THREE.Vector2(1.35, 1.35)
-      });
+        emissiveIntensity: 0.20 + 0.50 * boost, roughness: 0.44, metalness: 0, normalScale: new THREE.Vector2(1.35, 1.35)
+      });   // v0.8.3: 갓 윗면 = 젖은 듯 낮은 러프니스(빗물 하이라이트)
       var stemMat = new THREE.MeshStandardMaterial({
-        map: stemT.map, normalMap: stemT.normalMap, roughness: 0.86, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1)
+        map: stemT.map, normalMap: stemT.normalMap, roughness: 0.82, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1)
       });
-      regEnv(capMat, 0.5); regEnv(stemMat, 0.45);
+      stemMat.emissive = glowCol.clone(); stemMat.emissiveIntensity = 0.10 + 0.16 * boost;   // v0.8.3: 갓에서 새는 빛이 줄기 윗동을 은은하게 물들인다
+      regEnv(capMat, 0.85); regEnv(stemMat, 0.45);
       var seg = hero ? 40 : 22;
 
       // 1) stem — lathe: base flare → tapered shaft → flare into the cap
@@ -562,12 +624,16 @@
       cap.castShadow = hero; cap.receiveShadow = true;
       capG.add(cap);
 
-      // 4) glowing gills — fine radial lamella texture on the underside disc (gradient glow, 120 ribs)
-      var gillTex = GILL_TEX[glowHex] || (GILL_TEX[glowHex] = makeGillTexture(glowHex));
-      var gillMat = new THREE.MeshBasicMaterial({ map: gillTex, side: THREE.DoubleSide, fog: true, color: new THREE.Color().setScalar(0.62 + 0.38 * boost) });
-      var gills = new THREE.Mesh(new THREE.CircleGeometry(R * 0.93, hero ? 44 : 20), gillMat);
-      gills.rotation.x = Math.PI / 2;
-      gills.position.y = -0.032 * R;
+      // 4) v0.8.3 glowing gills — a bowl-shaped underside (lathe cone) covered by the 120-rib lamella texture,
+      //    emissive in the mushroom's own glow colour (amber #ffa63c / cyan #5fe8d0) so the bloom reads as real lamellae.
+      var ribTex = GILL_RIB[glowHex] || (GILL_RIB[glowHex] = makeGillRibTexture(glowHex));
+      var gillMat = new THREE.MeshStandardMaterial({
+        map: ribTex, emissive: new THREE.Color(0xffffff), emissiveMap: ribTex, emissiveIntensity: 0.55 + 0.85 * boost,
+        roughness: 0.88, metalness: 0, side: THREE.DoubleSide
+      });
+      regEnv(gillMat, 0.25);
+      var gprof = [[stemR * 1.04, -0.235 * R], [stemR * 1.55, -0.195 * R], [0.30 * R, -0.150 * R], [0.55 * R, -0.100 * R], [0.80 * R, -0.052 * R], [0.988 * R, -0.012 * R]];
+      var gills = new THREE.Mesh(latheProfile(gprof, hero ? 48 : 22), gillMat);
       gills.castShadow = false; gills.receiveShadow = false;
       capG.add(gills);
 
@@ -627,6 +693,35 @@
         scene.add(blob);
       }
     });
+    // v0.8.3: 미드 스케일 거대 나무 줄기 18그루 — 숲의 앞뒤 레이어 (38~168 m 거리, 높이 65~160 m), 시드 고정
+    var midRng = mulberry32(0x7ee5), midCount = 0, tries = 0;
+    while (midCount < 18 && tries < 600) {
+      tries++;
+      var ang = midRng() * TAU, dist = 34 + Math.pow(midRng(), 0.8) * 135;
+      var mx = Math.cos(ang) * dist, my = Math.sin(ang) * dist - 18;
+      if (Math.abs(mx) < 15 && my > -18 && my < 72) continue;              // 통나무 다리 자리 비움
+      if (Math.hypot(mx, my + 4) < 24) continue;                            // 시작 클리어링 비움
+      var blocked = false;
+      for (var mi = 0; mi < spec.mushrooms.length; mi++) { var Mm = spec.mushrooms[mi]; if (Math.hypot(mx - Mm.x, my - Mm.y) < 0.60 * Mm.capRadius + 4) { blocked = true; break; } }
+      if (blocked) continue;
+      var mr = 2.4 + midRng() * 4.8, mH = 65 + midRng() * 95;
+      var mprof = [[mr * 1.75, 0], [mr * 1.26, mH * 0.03], [mr * 0.98, mH * 0.09], [mr * 0.84, mH * 0.26], [mr * 0.70, mH * 0.62], [mr * 0.52, mH]];
+      var mt = new THREE.Mesh(latheProfile(mprof, 16), mat);
+      mt.position.copy(V(mx, my, 0)); mt.rotation.y = midRng() * 6.28;
+      mt.castShadow = false; mt.receiveShadow = false;
+      scene.add(mt);
+      trunks.push({ x: mx, y: my, r: mr * 1.1 });
+      for (var c2 = 0; c2 < 3; c2++) {
+        var aa = midRng() * TAU, rd2 = (0.2 + midRng() * 0.6) * mH * 0.10;
+        var rad2 = (0.17 + midRng() * 0.15) * mH;
+        var blob2 = new THREE.Mesh(GEO.sphereLo, canopyMat);
+        blob2.position.set(mx + Math.cos(aa) * rd2, mH * (0.82 + midRng() * 0.14), my + Math.sin(aa) * rd2);
+        blob2.scale.set(rad2 * 1.3, rad2 * 0.58, rad2 * 1.3);
+        blob2.rotation.y = midRng() * 3;
+        scene.add(blob2);
+      }
+      midCount++;
+    }
   }
 
   /* ══════════════════════ CC0 scan vegetation / moss rocks / deadfall ══════════════════════ */
@@ -669,6 +764,64 @@
     ASSET.draws += 1;
     ASSET.counts[id] = (ASSET.counts[id] || 0) + pts.length;
     return pts.length;
+  }
+
+  /* ══════════════════════ v0.8.3: 빛줄기 — 숲 캐노피 사이로 내려오는 황금빛 갓레이 (가산 평면, 카메라 쪽으로 빌보드) ══════════════════════ */
+  var shafts = [], shaftAxis = new THREE.Vector3();
+  function makeBeamTexture() {
+    var W = 128, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d'), img = g.createImageData(W, H);
+    var fbm = (window.MV && MV.tex && MV.tex.fbm) ? MV.tex.fbm : function () { return 0.5; };
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var u = (x + 0.5) / W - 0.5, v = 1 - (y + 0.5) / H;      // v: 0 bottom .. 1 top
+      var ray = Math.exp(-(u * u) / (2 * 0.020));
+      var streak = 0.50 + 0.50 * fbm(x * 0.085 + 1.3, y * 0.010 + 7.1, 53, 3);
+      var endFade = Math.pow(Math.min(1, v * 2.4), 0.55) * Math.pow(Math.min(1, (1 - v) * 6.0), 0.5);
+      var a = Math.max(0, Math.min(1, ray * streak * endFade));
+      var i = (y * W + x) * 4;
+      img.data[i] = 255; img.data[i + 1] = 236; img.data[i + 2] = 190; img.data[i + 3] = Math.round(a * 255);
+    }
+    g.putImageData(img, 0, 0);
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  }
+  function buildLightShafts() {
+    var tex = makeBeamTexture();
+    var rng = mulberry32(0x5ea7f0);
+    var spots = [];
+    for (var i = 0; i < 30; i++) {
+      var a = rng() * TAU, rr = 10 + Math.pow(rng(), 0.7) * 95;
+      spots.push([Math.cos(a) * rr, Math.sin(a) * rr - 6]);
+    }
+    for (var k = 0; k < spots.length; k++) {
+      var w = 9 + rng() * 14, L = 90 + rng() * 90;
+      var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(w, L), mat);
+      m.frustumCulled = false; m.renderOrder = 6; m.visible = false;
+      var gx = spots[k][0], gz = spots[k][1];
+      var gy = Math.max(0, hillsSurfaceZ(gx, gz));
+      m.userData = { base: 0.24 + rng() * 0.26, ground: new THREE.Vector3(gx, gy, gz), len: L };
+      scene.add(m); shafts.push(m);
+    }
+  }
+  var _shX = new THREE.Vector3(), _shY = new THREE.Vector3(), _shZ = new THREE.Vector3(), _shM = new THREE.Matrix4(), _shC = new THREE.Vector3();
+  function updateLightShafts() {
+    if (!shafts.length || !dayInfo || !dayInfo.toSun) return;
+    var da = dayInfo.dayAlpha === undefined ? 1 : dayInfo.dayAlpha;
+    _shY.copy(dayInfo.toSun).normalize();                                    // local Y(빛줄기 축) → 해 쪽
+    for (var i = 0; i < shafts.length; i++) {
+      var m = shafts[i], u = m.userData;
+      m.visible = da > 0.04;
+      if (!m.visible) continue;
+      m.position.copy(u.ground).addScaledVector(_shY, u.len * 0.5);
+      _shC.copy(camera.position).sub(m.position);
+      _shC.addScaledVector(_shY, -_shC.dot(_shY));
+      if (_shC.lengthSq() < 1e-6) continue;
+      _shZ.copy(_shC).normalize();
+      _shX.crossVectors(_shY, _shZ).normalize();
+      _shM.makeBasis(_shX, _shY, _shZ);
+      m.quaternion.setFromRotationMatrix(_shM);
+      m.material.opacity = u.base * da;
+    }
   }
 
   function buildGroundCover() {
@@ -771,6 +924,43 @@
 
     // tree stump
     placeInstances('tree_stump_01', [{ x: -15.5, y: -0.08, z: -7.5, ry: 0.7, s: 3.0 }], { rng: rng, castShadow: true });
+    placeInstances('tree_stump_01', [{ x: 30, y: -0.2, z: 52, ry: 2.4, s: 3.6 }, { x: -52, y: -0.2, z: 24, ry: 4.1, s: 3.2 }, { x: 58, y: -0.25, z: -34, ry: 1.2, s: 4.2 }], { rng: rng, castShadow: true });
+
+    // ════════════ v0.8.3: 숲 밀도 — 이끼 카펫 · 쐐기풀 · 덤불 · 이끼 바위 · 큰 바위 · 뿌리 ════════════
+    function nearStart(x, y, r) { return Math.hypot(x - 0, y + 4) < r; }
+    // (a) 이끼 카펫 — CC0 moss_01(원본 3 cm)을 38~110배로 키워 1.2~4 m 이끼 덩어리로 바닥을 덮는다
+    var mossPts = [];
+    mossPts = mossPts.concat(randPts(240, [-48, 48], [-42, creekY - halfW - 0.2], 38, 95, gAv));
+    mossPts = mossPts.concat(randPts(110, [-48, 48], [creekY + halfW + 0.4, creekY + halfW + 22], 38, 95, gAv));
+    mossPts = mossPts.concat(randPts(150, [-95, 95], [-95, 95], 45, 110, function (x, y) { return inWater(x, y) || nearHeroStem(x, y, 0.3) || nearTree(x, y, 1.5) || nearPickup(x, y, 0.6); }));
+    for (var mh = 0; mh < mossPts.length; mh++) mossPts[mh].y = zAt(mossPts[mh].x, mossPts[mh].z) - 0.05 * mossPts[mh].s;
+    placeInstances('moss_01', mossPts, { rng: rng });
+    // (b) 고사리 추가 — 클리어링 앞뒤·개울 양안·언덕
+    placeInstances('fern_02', randPts(56, [-46, 46], [-40, -14], 2.0, 3.8, fAv), { rng: rng, maxTris: 1700 });
+    placeInstances('fern_02', randPts(30, [-46, -11], [-14, 8], 2.0, 3.6, fAv), { rng: rng, maxTris: 1700 });
+    placeInstances('fern_02', randPts(30, [11, 46], [-14, 8], 2.0, 3.6, fAv), { rng: rng, maxTris: 1700 });
+    placeInstances('fern_02', randPts(64, [-100, 100], [-100, 100], 2.2, 4.2, fAv), { rng: rng, maxTris: 1300 });
+    placeInstances('fern_02', randPts(54, [-100, 100], [creekY + halfW + 1, creekY + halfW + 40], 2.2, 4.0, fAv), { rng: rng, maxTris: 1300 });
+    // (c) 풀 — 5~16배로 키워(0.3 m 스캔 → 1.5~5 m) 숲바닥을 채운다
+    placeInstances('grass_medium_02', randPts(140, [-50, 50], [-42, creekY - halfW - 0.2], 5.0, 14.0, gAv), { rng: rng });
+    placeInstances('grass_medium_02', randPts(100, [-50, 50], [creekY + halfW + 0.5, creekY + halfW + 30], 5.0, 14.0, gAv), { rng: rng });
+    placeInstances('grass_medium_02', randPts(130, [-110, 110], [-110, 110], 6.0, 16.0, function (x, y) { return inWater(x, y) || nearHeroStem(x, y, 1.2) || nearTree(x, y, 1.0); }), { rng: rng });
+    placeInstances('grass_medium_01', randPts(120, [-55, 55], [-45, creekY - halfW - 0.2], 6.0, 15.0, gAv), { rng: rng, maxTris: 1900 });
+    placeInstances('grass_medium_01', randPts(110, [-110, 110], [-110, 110], 7.0, 16.0, function (x, y) { return inWater(x, y) || nearHeroStem(x, y, 1.2) || nearTree(x, y, 1.0); }), { rng: rng, maxTris: 1900 });
+    // (d) 쐐기풀(CC0 nettle_plant, 원본 0.1~0.22 m) — 20~46배 → 3~10 m
+    placeInstances('nettle_plant', randPts(64, [-60, 60], [-52, 30], 20, 46, fAv), { rng: rng, maxTris: 4200 });
+    // (e) 덤불 추가
+    placeInstances('shrub_02', randPts(24, [-85, 85], [-85, 80], 1.3, 2.4, function (x, y) { return inWater(x, y, 2) || inLog(x, y) || nearStart(x, y, 10) || nearHeroStem(x, y, 2); }), { rng: rng, castShadow: true, maxTris: 8000 });
+    // (f) 이끼 바위 추가
+    placeInstances('rock_moss_set_01', randPts(12, [-70, 70], [-60, 60], 0.8, 1.7, function (x, y) { return inWater(x, y, 2) || inLog(x, y) || nearStart(x, y, 9) || nearHeroStem(x, y, 2); }), { rng: rng, castShadow: true, maxTris: 12000 });
+    placeInstances('rock_moss_set_02', randPts(10, [-60, 60], [-40, 60], 0.7, 1.4, function (x, y) { return inLog(x, y) || nearStart(x, y, 10); }), { rng: rng, castShadow: true, maxTris: 11000 });
+    // (g) 큰 바위 · 뿌리 (boulder_01 · single_root — 6만 트라이스라 몇 개만)
+    var bPts = randPts(4, [-78, 78], [-72, 60], 2.6, 4.6, function (x, y) { return inWater(x, y, 3) || inLog(x, y) || nearStart(x, y, 14); });
+    for (var bi = 0; bi < bPts.length; bi++) bPts[bi].y -= 0.12 * bPts[bi].s;
+    placeInstances('boulder_01', bPts, { rng: rng, castShadow: true });
+    var rPts = randPts(5, [-62, 62], [-44, 42], 4.0, 8.0, function (x, y) { return inWater(x, y) || inLog(x, y) || nearStart(x, y, 12); });
+    for (var ri = 0; ri < rPts.length; ri++) { rPts[ri].y -= 0.03 * rPts[ri].s; rPts[ri].rx = 0.0; }
+    placeInstances('single_root', rPts, { rng: rng, castShadow: true });
   }
 
   /* drifting glowing spores around the player */
@@ -968,7 +1158,7 @@
           ms.forEach(function (m) {
             if (!m) return; m.envMapIntensity = 0.6;
             if (m.map) m.map.anisotropy = 4; if (m.normalMap) m.normalMap.anisotropy = 4;
-            if (m.emissiveMap) m.emissiveIntensity = 2.4;                           // Emission 맵 = 노란 눈 발광 (three r128 은 emissiveFactor 1.0 상한)
+            if (m.emissiveMap) m.emissiveIntensity = 1.35;                          // v0.8.3: Emission 맵 = 노란 눈 발광 (2.4 → 1.35, 얼굴이 하얗게 타지 않게)
           });
         });
         charRig.root.add(wrap);
@@ -1060,7 +1250,7 @@
       else {
         var ci = info[key] || {}, isWalk = (key === 'walk');
         var nativeSp = (ci.nativeSpeedMps || (isWalk ? 1.10 : 2.10));
-        var target = clamp(speed / nativeSp, isWalk ? 0.55 : 0.70, isWalk ? 1.90 : 1.85);   // 보폭↔속도 동기화
+        var target = clamp(speed / nativeSp, isWalk ? 0.55 : 0.70, isWalk ? 1.90 : 2.20);   // v0.8.3: 달리기 5.5 m/s ÷ 3.21 = 1.71배 (상한 2.2)
         charFadeTo(key, isWalk ? cc.fadeSec : 0.16);
         cc.rate += (target - cc.rate) * Math.min(1, 10 * dt);
         A_[key].setEffectiveTimeScale(cc.rate);
@@ -1219,8 +1409,9 @@
     // fog
     var fogDay = C('#3e6a5a'), fogNight = C(dn.nightFogColor);
     scene.fog.color.copy(fogNight).lerp(fogDay, dayAlpha);
-    scene.fog.density = lerp(0.0036, 0.0023, dayAlpha);
-    if (renderer) renderer.toneMappingExposure = lerp(0.58, 0.72, dayAlpha);
+    scene.fog.density = lerp(0.0038, 0.0017, dayAlpha);      // v0.8.3: 낮의 숲 안개 — 멀수록 푸르게 잦아들되 안개 너머 실루엣이 보이게
+    if (renderer) renderer.toneMappingExposure = lerp(0.62, 0.86, dayAlpha);
+    if (skyUniforms) { skyUniforms.uFogCol.value.copy(scene.fog.color); skyUniforms.uFogCol.value.multiplyScalar(1.5); }
     // HDRI environment light follows the time of day
     var envK = lerp(0.10, 0.85, dayAlpha);
     for (var ei = 0; ei < ASSET.envMats.length; ei++) ASSET.envMats[ei].m.envMapIntensity = ASSET.envMats[ei].base * envK;
@@ -1591,6 +1782,7 @@
     for (var i = 0; i < mushrooms.length; i++) if (mushrooms[i].pulse > 0) mushrooms[i].pulse = Math.max(0, mushrooms[i].pulse - dt * 1.6);
     // camera
     updateCamera();
+    updateLightShafts();
     // sky follows camera
     if (skyMesh) skyMesh.position.copy(camera.position);
   }
@@ -1767,7 +1959,7 @@
     var cycle = spec.lighting.dayNight.cycleSeconds;
     state.dayTime = (which === 'day' ? 0.25 : 0.75) * cycle;
     updateSun(0); updateVisuals(0);
-    showToast(which === 'day' ? '시간대 점프 → 한낮 (태양 55°)' : '시간대 점프 → 한밤 (태양 -20°)');
+    showToast(which === 'day' ? '시간대 점프 → 한낮 (태양 42°)' : '시간대 점프 → 한밤 (태양 -20°)');
   }
 
   /* ══════════════════════ input wiring ══════════════════════ */
@@ -1950,13 +2142,15 @@
     }).then(function (json) {
       spec = json;
       if (!spec.mushrooms || !spec.logBridge) throw new Error('world_spec.json 형식이 올바르지 않음');
+      if (spec.player && spec.player.walkSpeedMps) WALK_SPEED = +spec.player.walkSpeedMps;
+      if (spec.player && spec.player.sprintSpeedMps) SPRINT_SPEED = +spec.player.sprintSpeedMps;
       state = freshState();
       var coarse = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints > 0 && window.innerWidth < 1100);
       state.quality = coarse ? 1 : 2;
       note.textContent = 'CC0 스캔 에셋 로딩 중… (PBR 지면·나무결·고사리·풀·이끼 바위·고목·그루터기·HDRI)';
       return loadAllAssets().then(function () {
         setupEnvironment();
-        buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildGroundCover(); buildPickups();
+        buildTerrain(); buildHills(); buildMushrooms(); buildTrees(); buildLightShafts(); buildGroundCover(); buildPickups();
         buildCharacter(); loadCustomCharacter(); buildContactShadow(); buildAnt(); buildSpores();
         state.collected = [];
         wireUI();
@@ -1981,7 +2175,7 @@
         }
         window.MAVOR = {
           get state() { return state; }, get spec() { return spec; }, get ready() { return ready; }, get started() { return started; }, get menuOpen() { return menuOpen; }, get paused() { return paused; },
-          hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms,
+          hills: hills, mCaps: mCaps, pickups: pickups, ant: ant, plants: plants, mushrooms: mushrooms, shafts: shafts, dayInfo: dayInfo,
           scene: scene, camera: camera, get charRig() { return charRig; }, asset: ASSET,
           get customChar() { return customChar; }, get shadowBlob() { return shadowBlob; },
           charStatus: function () {

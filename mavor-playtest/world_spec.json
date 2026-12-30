@@ -1,5 +1,5 @@
 {
- "version": "0.8.2",
+ "version": "0.8.3",
  "schemaVersion": 8,
  "_readme": [
   "MICROVERSE world data - single source for PC and Android.",
@@ -165,14 +165,14 @@
   },
   {
    "name": "D",
-   "kind": "cyan",
+   "kind": "amber",
    "x": 12.8,
    "y": -134.4,
    "stemHeight": 46.4,
    "capRadius": 34.4,
    "glowLight": false,
    "glowBoost": 0.72,
-   "glow": "#5fe8d0"
+   "glow": "#ffa63c"
   },
   {
    "name": "E",
@@ -187,14 +187,14 @@
   },
   {
    "name": "F",
-   "kind": "cyan",
+   "kind": "amber",
    "x": 124.0,
    "y": -176.0,
    "stemHeight": 65.6,
    "capRadius": 48.0,
    "glowLight": false,
    "glowBoost": 0.55,
-   "glow": "#5fe8d0"
+   "glow": "#ffa63c"
   },
   {
    "name": "G",
@@ -231,14 +231,14 @@
   },
   {
    "name": "Far2",
-   "kind": "cyan",
+   "kind": "amber",
    "x": 304.0,
    "y": -240.0,
    "stemHeight": 104.0,
    "capRadius": 80.0,
    "glowLight": false,
    "glowBoost": 0.55,
-   "glow": "#5fe8d0"
+   "glow": "#ffa63c"
   },
   {
    "name": "Far3",
@@ -445,7 +445,7 @@
    "enabled": true,
    "cycleSeconds": 300.0,
    "minElevationDeg": -20.0,
-   "maxElevationDeg": 55.0,
+   "maxElevationDeg": 42.0,
    "dayAlphaMinElevDeg": -6.0,
    "dayAlphaMaxElevDeg": 5.0,
    "azimuthSwingDeg": 120.0,
@@ -482,16 +482,17 @@
  },
  "player": {
   "_readme": [
-   "v0.8.2 explorer character (web test build) = Traveler (Chernorotbogdan, CC BY 4.0, concept Yasen Stoilov) - rigged GLB with 4 baked clips Idle/Walk/Run/Jump (30 fps).",
-   "characterId picks a characters[] entry by id; 'procedural' = the 26-part BasicShapes explorer fallback.",
-   "clips.{idle,walk,run,jump}.name = glTF animation name inside the GLB. nativeSpeedMps = speed at which the planted foot does not slide (Walk 1.10 m/s, Run 2.10 m/s) -> timeScale = speed / nativeSpeedMps.",
+   "v0.8.3 explorer character (web test build) = Traveler (Chernorotbogdan, CC BY 4.0, concept Yasen Stoilov) - rigged GLB with 4 baked clips Idle/Walk/Run/Jump (30 fps).",
+   "v0.8.3: the GLB facing axis is +X (forward) so UE (glTF x,y,z -> x,z,y) shows the face along actor forward. In this WebGL build the rig faces +Z, so yawOffsetDeg = -90 turns the model to +Z before the gameplay yaw is applied.",
+   "clips.{idle,walk,run,jump}.name = glTF animation name inside the GLB. nativeSpeedMps = speed at which the planted foot does not slide (measured by stride_check.py: Walk 1.49 m/s, Run 3.21 m/s) -> timeScale = speed / nativeSpeedMps.",
+   "Walk 0.8 s loop (was 1.0 s) and Run 0.567 s loop (was 0.667 s): longer stride, deeper knee flexion (knee peak ~77 deg walk / ~122 deg run), bigger arm swing - the leg bend is now visible at the knee, not only at the boots.",
    "Jump: one-shot clip 0.6s = takeoff (0-0.10) / knee-up apex pose (0.10-0.40) / apex hold (0.40-0.44, game clamps here while airborne) / landing squash (0.44-0.60).",
    "nativeHeightM = model height used for scaling (hat top 1.70 m; the staff tip 1.83 m is excluded), nativeCentered = feet at y=0 and body centred on x/z in the GLB.",
    "To switch: drop the glb under assets/characters/, put its URL in characters[].glb, reload. No rebuild."
   ],
   "characterId": "traveler",
   "heightM": 1.7,
-  "yawOffsetDeg": 0.0,
+  "yawOffsetDeg": -90.0,
   "characters": [
    {
     "id": "traveler",
@@ -505,7 +506,7 @@
     "nativeHeightM": 1.7,
     "nativeCentered": true,
     "heightM": 1.7,
-    "yawOffsetDeg": 0.0,
+    "yawOffsetDeg": -90.0,
     "fadeSeconds": 0.15,
     "clips": {
      "idle": {
@@ -515,12 +516,14 @@
      "walk": {
       "name": "Walk",
       "loop": true,
-      "nativeSpeedMps": 1.1
+      "nativeSpeedMps": 1.49,
+      "duration": 0.8
      },
      "run": {
       "name": "Run",
       "loop": true,
-      "nativeSpeedMps": 2.1
+      "nativeSpeedMps": 3.21,
+      "duration": 0.5667
      },
      "jump": {
       "name": "Jump",
@@ -534,6 +537,8 @@
      "opacity": 0.78
     }
    }
-  ]
+  ],
+  "walkSpeedMps": 1.8,
+  "sprintSpeedMps": 5.5
  }
 }
