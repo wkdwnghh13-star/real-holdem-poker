@@ -1,12 +1,12 @@
 {
-  "version": "0.3.1",
-  "webVersion": "0.3.1",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v031.zip",
-  "webSha256": "6a907d5526b4fcfc61e738019a9b19f5c7cdca7ffcdd09b12bf2c3b1c8c5f44c",
-  "webSize": 938504,
+  "version": "0.3.2",
+  "webVersion": "0.3.2",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v032.zip",
+  "webSha256": "bd7b9d0000da813bf3cefcd80dbb4a708d7f4d901354ddf2d3637f7f89b9d574",
+  "webSize": 938509,
   "minApkVersionCode": 5,
   "apkVersionCode": 5,
   "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.3.1.apk",
   "apkSha256": "86d7c6079f983a3755661c7cdd7931b371e25e8e83b0f0e85957123a1cf4aff6",
-  "notes": "v0.3.1 최초 배포 — 자동 웹 패치 지원 셸"
+  "notes": "v0.3.2 — 타이틀 좌상단 웹 버전 표기(V0.3.2) 반영, 안내 문구 다듬기"
 }
