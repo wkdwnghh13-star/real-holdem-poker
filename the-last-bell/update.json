@@ -1,12 +1,12 @@
 {
-  "version": "0.6.3",
-  "webVersion": "0.6.3",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v063.zip",
-  "webSha256": "d6fbb0655f18089c0c264a658ed91b2c2d3487b1de811ff9f90738961438c0f5",
-  "webSize": 3490185,
+  "version": "0.6.4",
+  "webVersion": "0.6.4",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v064.zip",
+  "webSha256": "712a4d4af2006f8b7ad0ba695045523e400f504a73d2d9e482c231bfeb6d46c6",
+  "webSize": 3510753,
   "minApkVersionCode": 5,
-  "apkVersionCode": 13,
-  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.6.3.apk",
-  "apkSha256": "babae15f26b094c2b3660c17c71e02ee47592eac67b853a09a52c73d757911b7",
-  "notes": "v0.6.3 — UI 폰트를 Pretendard(고해상도)로 전면 교체 · 게임오버 화면 레퍼런스 스타일 재디자인(고딕 석벽 배경·진홍 날개 GAME OVER 배너·금색 층수 히어로·NEW 리본/트로피·최고 기록 띠·아이콘 카드/바·청록 다이아 금빛 다시 도전)"
+  "apkVersionCode": 14,
+  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.6.4.apk",
+  "apkSha256": "45ce445593bd08f274ee4fda4861032ad70207ef17b3ddf09fa515325e38cae4",
+  "notes": "v0.6.4 — DOM/CSS 오버레이 레이어 분리(HUD z=10·알림 큐 z=20·게임오버 모달 z=30, safe-area 그리드) · 골드 피버 가독성(전체 노란 덮개 제거→가장자리 틴트 0.18 이하·루 골드 외곽선·골든 파티클) · 발판 4계열 패턴(일반/이동 레일·방향 화살표/부서짐 점선·균열/함정 빨간 경고 빗살) · 판정은 루 위 짧은 팝업 · 알림은 DOM 큐에서 1개씩 순차 · 게임오버 DOM 모달(backdrop-filter blur+비네트+단일 다크 프레임, NEW! 실제 신기록만) · Juice 파라미터 window.TLB_JUICE(shakeDecay/hitstopFrames 최대 3프레임 캡/dustParticles)"
 }
