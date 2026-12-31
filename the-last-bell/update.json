@@ -1,12 +1,12 @@
 {
-  "version": "0.4.0",
-  "webVersion": "0.4.0",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v040.zip",
-  "webSha256": "7c26411978a45699bd3a955c878ce2b6630a1dcc686c257bedb31fd55412f44d",
-  "webSize": 2319196,
+  "version": "0.4.1",
+  "webVersion": "0.4.1",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v041.zip",
+  "webSha256": "5241092ed78c1161225dfa5dd610aec18068efab7301d7bd3890bccacea12001",
+  "webSize": 2356962,
   "minApkVersionCode": 5,
-  "apkVersionCode": 6,
-  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.4.0.apk",
-  "apkSha256": "e2d75cd8cc3ba357278f477984cc655a2fd5196a8a3cca84da6d1de64a70c623",
-  "notes": "v0.4.0 — 고품질 이미지 에셋 아트: 고딕 종탑 배경 10테마·발판 9종·루(ROU)·황금 종 스프라이트"
+  "apkVersionCode": 7,
+  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.4.1.apk",
+  "apkSha256": "0f6a666dc85269357f858c9682ce9e7bafc44d57f488f27a9f21c75e7bf41715",
+  "notes": "v0.4.1 — 루 두 포즈(지면 C·공중 B), 전체 Neo둥근모 폰트, 황금 커튼 배경 전환, 탭 타격감 강화, 시네마틱 슬로모션"
 }
