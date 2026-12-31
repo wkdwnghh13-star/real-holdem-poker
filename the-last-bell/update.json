@@ -1,12 +1,12 @@
 {
-  "version": "0.6.1",
-  "webVersion": "0.6.1",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v061.zip",
-  "webSha256": "6def6c8fe8976116820d8afc7d7b078e7a4e8ad5c41f891ba9b17a0adf2f58bd",
-  "webSize": 2943543,
+  "version": "0.6.2",
+  "webVersion": "0.6.2",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v062.zip",
+  "webSha256": "fdea84e4459c4f1502bdb2386fdd325c7230a8b2794214247d8e2e897e7b4e5a",
+  "webSize": 2948951,
   "minApkVersionCode": 5,
-  "apkVersionCode": 11,
-  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.6.1.apk",
-  "apkSha256": "c8a177073ad38d6f727abb811b2b4d905f24e1b47c569b51d721d279d27730cc",
-  "notes": "v0.6.1 — Fold7 등 넓은 화면에서 캔버스 양옆 검은 여백을 눌러도 점프가 먹히게 수정 · 상단 FEVER 라벨과 층 배지·스피커 아이콘 간격 정리 · 종의 유산 헤더 겹침 수정 · 홈 화면 다듬기(루 돌바닥 착지·깃털 날개 금빛 PLAY·청동 프레임 버튼·금빛 그라데이션 로고·버전 문구 우하단 정리) · 진행 배속(speedMult) 도입: 50F 1.10x · 100F 1.20x · 200F 1.32x · 300F+ 1.42x + 콤보 최대 +0.18x + GOLD FEVER +0.15x (최대 1.60x) — 스피드라인·잔상·카메라 줌아웃·BGM 템포 연동, 배속 표시"
+  "apkVersionCode": 12,
+  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.6.2.apk",
+  "apkSha256": "de29b856191b051b88eedc287f22b165e869a2de6ab72a9ae0f7f39e6f337366",
+  "notes": "v0.6.2 — 안드로이드 뒤로가기(버튼·제스처): 플레이 중 누르면 일시정지, 일시정지에서 다시 누르면 재개, 보관소·도전·게임오버에서는 한 단계 뒤로, 홈에서는 기존처럼 앱만 뒤로(실수 종료 방지) · 게임오버 화면 재설계(HUD 제거·층/점수 히어로·신기록 NEW 배지 1~2개·2열 카드 4개·홈과 같은 금빛 다시 도전 버튼) · 룬·공명·비밀 토스트를 상단 HUD 아래 얇은 한 줄 띠로(최대 2개·1.6초) · 공명 단계/MAX/비밀 발견 때 배경 룬 마법진이 점등→회전→2.4초 페이드아웃 · 웹 패치 유효성 검사 수정(v0.4.1~v0.6.1 앱이 새 화면 패치를 조용히 거부하던 문제 해결, 이제 자동 적용)"
 }
