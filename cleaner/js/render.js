@@ -481,23 +481,23 @@
     // 4b) 밀판 앞 금빛 반원 충격파(항상 펄스) — 진행 방향 ±75°
     {
       const pulse = (t * 6) % 1;
-      const rr = 28 + pulse * 62;
-      const a = 0.85 * (1 - pulse * 0.75);
+      const rr = 34 + pulse * 96;
+      const a = 0.95 - pulse * 0.35;
       ctx.save();
       ctx.lineCap = 'round';
       for (let k = 0; k < 3; k++) {
-        ctx.strokeStyle = k === 0 ? 'rgba(255,246,200,' + a + ')' : 'rgba(255,204,60,' + (a * 0.85 / (k + 1)) + ')';
-        ctx.lineWidth = k === 0 ? 3 : 2;
-        ctx.beginPath(); ctx.arc(bladeX + 4, dy, rr - k * 9, -1.32, 1.32); ctx.stroke();
+        ctx.strokeStyle = k === 0 ? 'rgba(255,246,200,' + a + ')' : 'rgba(255,204,60,' + (a * 0.9 / (k + 1)) + ')';
+        ctx.lineWidth = k === 0 ? 4.5 : 2.6;
+        ctx.beginPath(); ctx.arc(bladeX + 4, dy, rr - k * 10, -1.32, 1.32); ctx.stroke();
       }
-      for (let i = 0; i < 18; i++) {
-        const an = -1.28 + (i / 17) * 2.56;
+      for (let i = 0; i < 22; i++) {
+        const an = -1.28 + (i / 21) * 2.56;
         const lenK = 0.55 + ((i * 37) % 100) / 100 * 0.6;
-        ctx.strokeStyle = (i % 3 === 0) ? 'rgba(255,246,200,' + (a * 0.9) + ')' : 'rgba(255,204,60,' + (a * 0.75) + ')';
-        ctx.lineWidth = (i % 3 === 0) ? 2 : 1.2;
+        ctx.strokeStyle = (i % 3 === 0) ? 'rgba(255,246,200,' + (a * 0.95) + ')' : 'rgba(255,204,60,' + (a * 0.8) + ')';
+        ctx.lineWidth = (i % 3 === 0) ? 2.4 : 1.5;
         ctx.beginPath();
-        ctx.moveTo(bladeX + 4 + Math.cos(an) * 22, dy + Math.sin(an) * 22);
-        ctx.lineTo(bladeX + 4 + Math.cos(an) * (22 + 74 * lenK), dy + Math.sin(an) * (22 + 74 * lenK));
+        ctx.moveTo(bladeX + 4 + Math.cos(an) * 24, dy + Math.sin(an) * 24);
+        ctx.lineTo(bladeX + 4 + Math.cos(an) * (24 + 130 * lenK), dy + Math.sin(an) * (24 + 130 * lenK));
         ctx.stroke();
       }
       ctx.restore();
