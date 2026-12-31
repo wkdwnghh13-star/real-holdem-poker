@@ -1,12 +1,12 @@
 {
-  "version": "0.5.0",
-  "webVersion": "0.5.0",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v050.zip",
-  "webSha256": "1fbf622e06f565c5a568574d84f23d27da5ccd39afbb31f989cf34f4c9251fb5",
-  "webSize": 2378920,
+  "version": "0.5.1",
+  "webVersion": "0.5.1",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v051.zip",
+  "webSha256": "e2d4fe77df8232488d231e0149928a1017dccaddf7439a27745c0ac2041bca9a",
+  "webSize": 2926270,
   "minApkVersionCode": 5,
-  "apkVersionCode": 8,
-  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.5.0.apk",
-  "apkSha256": "0d0bc8e1013949c247392e00321cc1f2cf9ff143252f8bc469a4a2f03c47c6d0",
-  "notes": "v0.5.0 — 홈 화면 전면 재설계(지배적 PLAY·불투명 카드), BELL RESONANCE(잔향→황금 파동→룬→MAX), PERFECT 연속 보상·칭호, 기록 8종·비교, 비밀 40개·기록 보관소, 일시정지·게임오버 버튼, 자동 업데이트·최신 버전 확인 버튼"
+  "apkVersionCode": 9,
+  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.5.1.apk",
+  "apkSha256": "8938b11ae6770febd66a50f2752b8ef2824c0d9ddee57e16c9992512eb2717e3",
+  "notes": "v0.5.1 — 홈 화면 참고 이미지 구도로 재구성(달빛 고딕 종탑 풀 일러스트 + 움직이는 배경: 등불·별·구름·박쥐·반딧불·안개·종 로프·루 숨쉬기, 상단 상태바, 금빛 날개 PLAY, 하단 버튼 3개) · v0.5.0 기능 전체 포함"
 }
