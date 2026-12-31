@@ -1,10 +1,11 @@
-/* CLEANER v0.2 — 게임 상태·로직
-   · 행인(NPC)은 플레이어를 추격하지 않는다. 각자 레인을 가로질러 걸어가며(오토바이는 달리며)
-     일정 간격으로 쓰레기(봉투·캔·상자)를 툭 버리고 화면 밖으로 퇴장한다.
-   · 플레이어는 쓰레기를 빗자루로 쓸어 청소하고(콤보·코인·청소율), 방금 쓰레기를 버린
-     무단투기범을 잡으면 큰 보너스(BONUS!·코인·+시간·콤보)를 받는다.
-   · 바닥 쓰레기가 한계(POLLUTION_MAX)에 닿으면 오염도 100% → 게임 오버. 시간 초과/목표 달성 → 클리어.
-   · 콤보 30(게이지 100%) → 초대형 토네이도/불도저가 화면의 쓰레기·행인을 통째로 쓸어버린다. */
+/* CLEANER v0.3 — 게임 상태·로직 (C. 하이브리드: 평소 청소 + 오염 폭주 위기 웨이브)
+   · 평상시: 행인(NPC)은 플레이어를 추격하지 않는다. 각자 레인을 가로질러 걸어가며 쓰레기를 버리고,
+     플레이어는 빗자루로 쓸어 콤보·게이지를 쌓고, 방금 쓰레기를 버린 무단투기범을 잡으면 BONUS!.
+   · 위기 웨이브: 35/60/100/130/150초에 무단투기범 무리·오토바이 폭주족·혼합·대규모 오염 이벤트가 몰려온다.
+     오염도 85% 이상이면 즉시 오염 폭주 웨이브 발동, 75% 이상이면 경고 연출. 웨이브를 모두 처리하면
+     WAVE CLEAR!(오염도 감소·대량 코인·콤보), 시간 안에 못 하면 오염 급증.
+   · 바닥 쓰레기가 한계(POLLUTION_MAX=110)에 닿으면 오염도 100% → 게임 오버. 시간 초과/목표 달성 → 클리어.
+   · 콤보 30(게이지 100%) → 토네이도(1.7초)/불도저(1.6초) 필살기. */
 (function (global) {
   'use strict';
   const W = 360, H = 640;
@@ -12,8 +13,27 @@
   const COMBO_MAX = 30;          // 콤보 30 = 게이지 100%
   const CLEAN_GOAL = 300;
   const POLLUTION_MAX = 110;     // 바닥에 쌓인 쓰레기 수가 이 값에 도달하면 오염도 100% → 게임 오버
-  const MAX_PEDS = 20;
-  const START_TRASH = 26;
+  const POLL_WARN = 0.75;        // 75% 이상: 오염 경고 연출
+  const POLL_CRISIS = 0.85;      // 85% 이상: 즉시 오염 폭주 위기 웨이브
+  const MAX_PEDS = 12;           // 평상시 동시 행인 상한 (6~8명에서 시작)
+  const START_TRASH = 20;        // 시작 시 맵 곳곳 쓰레기 (+ 플레이어 주변 8개)
+  const START_PEDS = [6, 8];
+  const SHAKE_MAX = 9;           // 카메라 흔들림 최대 px (trauma = 1)
+  const POLL_WAVE_COOLDOWN = 10; // 오염 폭주 웨이브가 끝난 뒤 다음 오염 트리거까지(초)
+
+  /* 위기 웨이브 스케줄 (초, 시간 트리거) — 35초 1차 무단투기범 무리 → 60초 폭주족 → … → 150초 마지막 대규모 오염 */
+  const WAVE_SCHEDULE = [
+    { at: 35,  kind: 'gang1', name: '무단투기범 무리',    litterers: [3, 5], bikers: [0, 0], dur: 14, surge: 8,  reward: { coins: 25, combo: 8,  clean: 11, time: 3 } },
+    { at: 60,  kind: 'bikers', name: '오토바이 폭주족',   litterers: [0, 0], bikers: [3, 5], dur: 14, surge: 8,  reward: { coins: 30, combo: 8,  clean: 11, time: 3 } },
+    { at: 100, kind: 'gang2', name: '2차 오염 폭주',      litterers: [5, 7], bikers: [1, 2], dur: 16, surge: 10, reward: { coins: 35, combo: 10, clean: 11, time: 3 } },
+    { at: 130, kind: 'mixed', name: '행인+폭주족 혼합',   litterers: [4, 5], bikers: [3, 4], dur: 16, surge: 10, reward: { coins: 40, combo: 10, clean: 11, time: 3 } },
+    { at: 150, kind: 'final', name: '대규모 오염 이벤트', litterers: [7, 9], bikers: [3, 4], dur: 20, surge: 14, reward: { coins: 60, combo: 15, clean: 16, time: 4 } }
+  ];
+  const POLL_WAVE = { kind: 'pollution', name: '오염 폭주', litterers: [4, 5], bikers: [1, 2], dur: 15, surge: 8, reward: { coins: 30, combo: 10, clean: 13, time: 3 } };
+
+  /* 필살기 타임라인 (실시간 초 — 60fps 프레임 기준) */
+  const TOR = { PREP: 0.133, GROW: 0.417, SUCK: 1.100, BURST: 1.300, END: 1.700 };  // 8f / 25f / 66f / 79f / 102f
+  const DOZ = { PREP: 0.167, RUSH: 0.467, SWEEP: 1.267, IMPACT: 1.417, END: 1.600 }; // 10f / 28f / 76f / 85f / 96f
 
   const UI = {
     pause: { x: 318, y: 6, w: 34, h: 34 },
@@ -68,9 +88,14 @@
     cam: { x: 0, y: 0 },
     camLocked: false,
     trauma: 0, shakeX: 0, shakeY: 0,
-    flash: 0, flashColor: '#ffffff',
+    flash: 0, flashColor: '#ffffff', flashDecay: 1.2,
     timeScale: 1,
     hitstop: 0,
+    camZoom: 1,
+    pollWarn: false, alarmCd: 0, alarmCount: 0,
+    broomGhosts: [],
+    waveState: { active: null, idx: 0, seq: 0, cleared: 0, failed: 0, pollCool: 0, lastKind: null, history: [] },
+    litterMul: 1,
     player: null,
     enemies: [], trash: [], pickups: [], projs: [], particles: [], floaters: [], slashes: [], shocks: [], litterFx: [],
     sig: null,
@@ -78,9 +103,10 @@
     combo: 0, comboTimer: 0, comboPop: 0, gauge: 0, maxCombo: 0,
     hp: 100, maxhp: 100, coins: 0, cleaned: 0, kills: 0,
     timeLeft: 180, elapsed: 0,
-    spawnTimer: 0, trashTimer: 0, wave: 0, waveTimer: 45,
+    spawnTimer: 0, trashTimer: 0,
     cleanGoal: CLEAN_GOAL, pollutionMax: POLLUTION_MAX,
-    stats: { sigUsed: 0, sigCaptured: 0, sigKills: 0, sig_tornado: 0, sig_bulldozer: 0, hits: 0, swings: 0, caught: 0, littered: 0, bonus: 0 },
+    stats: { sigUsed: 0, sigCaptured: 0, sigKills: 0, sig_tornado: 0, sig_bulldozer: 0, hits: 0, swings: 0, caught: 0, littered: 0, bonus: 0,
+             combo5Pops: 0, combo10Shakes: 0, highComboSwings: 0, wavesCleared: 0, wavesFailed: 0, waveKills: 0, alarms: 0 },
     spikes: null,
     result: null,
     input: {
@@ -135,21 +161,21 @@
     const jx = kind === 'dmg' ? rand(-16, 16) : (kind === 'dmg2' ? rand(-10, 10) : 0);
     const jy = kind === 'dmg' ? rand(-10, 6) : 0;
     let fx = x + jx, fy = y + jy;
-    if (kind === 'dmg' || kind === 'dmg2' || kind === 'bonus') {
+    if (kind === 'dmg' || kind === 'dmg2' || kind === 'bonus' || kind === 'combo5') {
       for (let tries = 0; tries < 4; tries++) {
         let hit = false;
         for (let i = 0; i < G.floaters.length; i++) {
           const o = G.floaters[i];
-          if (o.kind !== 'dmg' && o.kind !== 'dmg2' && o.kind !== 'bomb' && o.kind !== 'bonus') continue;
+          if (o.kind !== 'dmg' && o.kind !== 'dmg2' && o.kind !== 'bomb' && o.kind !== 'bonus' && o.kind !== 'combo5') continue;
           if (Math.abs(o.x - fx) < 52 && Math.abs(o.y - fy) < 17) { hit = true; break; }
         }
         if (!hit) break;
         fy -= 16;
       }
     }
-    const life = kind === 'bomb' ? 1.25 : (kind === 'dmg' ? 0.7 : (kind === 'dmg2' ? 0.55 : (kind === 'time' ? 0.85 : (kind === 'bonus' ? 0.9 : 0.6))));
+    const life = kind === 'bomb' ? 1.25 : (kind === 'dmg' ? 0.7 : (kind === 'dmg2' ? 0.55 : (kind === 'time' ? 0.85 : (kind === 'bonus' ? 0.9 : (kind === 'combo5' ? 0.85 : 0.6)))));
     const f = { x: fx, y: fy, text: String(text), kind: kind || 'dmg', t: 0, life: life,
-      vx: opt && opt.vx != null ? opt.vx : rand(-6, 6), vy: opt && opt.vy != null ? opt.vy : (kind === 'bomb' ? -12 : (kind === 'bonus' ? -26 : -30)) };
+      vx: opt && opt.vx != null ? opt.vx : rand(-6, 6), vy: opt && opt.vy != null ? opt.vy : (kind === 'bomb' ? -12 : (kind === 'bonus' ? -26 : (kind === 'combo5' ? -18 : -30))) };
     G.floaters.push(f);
     return f;
   }
@@ -164,8 +190,9 @@
     G.slashes.push({ x: x, y: y, dir: dir, arc: arc, range: range, step: step, t: 0, dur: step === 3 ? 0.19 : 0.14 });
     if (G.slashes.length > 10) G.slashes.shift();
   }
-  function showBanner(text, life) {
-    G.banner = { text: text, t: 0, life: life || 1.8 };
+  function showBanner(text, life, opt) {
+    opt = opt || {};
+    G.banner = { text: text, sub: opt.sub || null, tone: opt.tone || 'cyan', t: 0, life: life || 1.5 };
   }
   function screenToWorld(sx, sy) { return { x: sx + G.cam.x, y: sy + G.cam.y }; }
   function worldToScreen(x, y) { return { x: x - G.cam.x, y: y - G.cam.y }; }
@@ -234,21 +261,26 @@
     return t;
   }
 
-  function spawnPed(key, lane, dirX, x) {
+  function makePed(key, x, y, dirX, laneY) {
     const d = DEF[G.regionKey][key];
     const spr = G.S.enemies[G.regionKey][key];
     if (!spr) return null;
+    const ly = laneY != null ? laneY : y;
     const e = {
-      key: key, def: d, spr: spr, x: x, y: lane.y + rand(-2, 2), laneY: lane.y,
+      key: key, def: d, spr: spr, x: x, y: ly + rand(-2, 2), laneY: ly,
       hp: 1, maxhp: 1, spd: d.spd * rand(0.88, 1.12), dmg: d.dmg || 0, r: d.r,
       pat: d.pat, dirX: dirX, face: dirX >= 0 ? 1 : -1,
       walkT: Math.random() * 4, flash: 0, stun: 0, kx: 0, ky: 0,
       litterer: d.pat === 'walk' && Math.random() < d.litter,
-      litterT: rand(1.2, 3.2), recent: 0, tossT: 0, dead: false, captured: false,
-      hitCd: 0, bob: Math.random() * 6.28, scale: 0.94 + Math.random() * 0.12
+      litterT: rand(2.5, 3.5), recent: 0, tossT: 0, dead: false, captured: false,
+      hitCd: 0, bob: Math.random() * 6.28, scale: 0.94 + Math.random() * 0.12,
+      crisis: false, role: null, waveId: 0
     };
     G.enemies.push(e);
     return e;
+  }
+  function spawnPed(key, lane, dirX, x) {
+    return makePed(key, x, lane.y, dirX, lane.y);
   }
 
   function pickKey() { return G.spikes[(Math.random() * G.spikes.length) | 0]; }
@@ -288,28 +320,34 @@
 
     G.enemies = []; G.trash = []; G.pickups = []; G.projs = [];
     G.particles = []; G.floaters = []; G.slashes = []; G.shocks = []; G.litterFx = [];
+    G.broomGhosts = [];
     G.combo = 0; G.comboTimer = 0; G.comboPop = 0; G.gauge = 0; G.maxCombo = 0;
     G.hp = G.maxhp; G.coins = 0; G.cleaned = 0; G.kills = 0;
     G.timeLeft = 180; G.elapsed = 0;
-    G.spawnTimer = 0.2; G.trashTimer = 5; G.wave = 0; G.waveTimer = 45;
-    G.trauma = 0; G.shakeX = 0; G.shakeY = 0; G.flash = 0; G.timeScale = 1; G.hitstop = 0;
+    G.spawnTimer = 0.4; G.trashTimer = 5; G.litterMul = 1;
+    G.trauma = 0; G.shakeX = 0; G.shakeY = 0; G.flash = 0; G.flashDecay = 1.2; G.timeScale = 1; G.hitstop = 0; G.camZoom = 1;
+    G.pollWarn = false; G.alarmCd = 0; G.alarmCount = 0;
+    G.waveState = { active: null, idx: 0, seq: 0, cleared: 0, failed: 0, pollCool: 0, lastKind: null, history: [] };
     G.camLocked = false; G.readyChimed = false; G.banner = null; G.result = null;
     G.cam.x = 0; G.cam.y = 0;
-    G.stats = { sigUsed: 0, sigCaptured: 0, sigKills: 0, sig_tornado: 0, sig_bulldozer: 0, hits: 0, swings: 0, caught: 0, littered: 0, bonus: 0 };
-    G.sig = { active: false, type: 'tornado', t: 0, cam0: { x: 0, y: 0 }, grow: 0, burst: false,
+    G.stats = { sigUsed: 0, sigCaptured: 0, sigKills: 0, sig_tornado: 0, sig_bulldozer: 0, hits: 0, swings: 0, caught: 0, littered: 0, bonus: 0,
+                combo5Pops: 0, combo10Shakes: 0, highComboSwings: 0, wavesCleared: 0, wavesFailed: 0, waveKills: 0, alarms: 0 };
+    G.sig = { active: false, type: 'tornado', t: 0, cam0: { x: 0, y: 0 }, grow: 0, burst: false, fade: 1, bright: 1,
       cx: 180, cy: 318, R: 0, captured: [], capTrash: [], pileCount: 0, exploded: false, swept: false,
-      bannerShown: false, dozerX: -300, dozerY: 396, dozerGone: false, slowT: 0, pulseT: 0, sweepT: 0 };
+      bannerShown: false, spiralAcc: 0, sparkAcc: 0,
+      dozerX: -400, dozerY: 432, dozerScale: 0.85, dozerGone: false, dozerH: 0, dozerW: 0, wheelRot: 0, shadowAlpha: 0,
+      tracks: [], trackAcc: 0, band: null, slowT: 0, pulseT: 0, sweepT: 0 };
 
     G.player = newPlayer(G.map.spawn.x, G.map.spawn.y);
     G.input.ax = 0; G.input.ay = 0; G.input.ptrAtk = 0;
     G.input.joy.active = false; G.input.joy.x = 0; G.input.joy.y = 0;
     G.input.dashQueued = false;
 
-    // 시작 쓰레기 (미리 어질러져 있는 도시) — 절반은 플레이어 주변, 나머지는 맵 곳곳
+    // 시작 쓰레기: 플레이어 주변 8개(시작하자마자 콤보가 터지게) + 맵 곳곳 20개
     const bb = G.map.bounds;
     let placed = 0;
-    for (let i = 0; i < 80 && placed < 12; i++) {
-      const a = rand(0, Math.PI * 2), d = placed < 5 ? rand(24, 50) : rand(60, 140);
+    for (let i = 0; i < 120 && placed < 8; i++) {
+      const a = rand(0, Math.PI * 2), d = rand(22, 54);
       const x = G.player.x + Math.cos(a) * d, y = G.player.y + Math.sin(a) * d * 0.8;
       if (x < bb.x0 + 14 || x > bb.x1 - 14 || y < bb.y0 + 14 || y > bb.y1 - 10) continue;
       if (hitsFountain(x, y, 12)) continue;
@@ -324,19 +362,31 @@
         break;
       }
     }
-    // 화면에 이미 걸어 다니는 행인 8명 + 화면 밖 2명
-    for (let i = 0; i < 8; i++) spawnFromEdge(true);
-    for (let i = 0; i < 2; i++) spawnFromEdge(false);
+    // 0~30초 적응: 화면을 걷는 행인 6~8명으로 시작
+    const nStart = START_PEDS[0] + ((Math.random() * (START_PEDS[1] - START_PEDS[0] + 1)) | 0);
+    for (let i = 0; i < nStart; i++) spawnFromEdge(true);
 
     G.phase = 'play';
   }
 
   /* ------------------------------------------------------------------ 콤보·청소·보너스 */
   function addCombo(n) {
+    const prev = G.combo;
     G.combo += n;
     G.comboTimer = COMBO_TIME;
     G.comboPop = 0.12;
     if (G.combo > G.maxCombo) G.maxCombo = G.combo;
+    // 5콤보마다 금색 숫자 팝업 강조
+    if (G.combo >= 5 && Math.floor(G.combo / 5) > Math.floor(prev / 5)) {
+      G.stats.combo5Pops++;
+      if (G.player) addFloater(G.player.x, G.player.y - 50, G.combo + ' COMBO!', 'combo5');
+      if (global.CLEANERA) global.CLEANERA.combo(G.combo);
+    }
+    // 10콤보마다 짧은 화면 흔들림
+    if (G.combo >= 10 && Math.floor(G.combo / 10) > Math.floor(prev / 10)) {
+      G.stats.combo10Shakes++;
+      G.trauma = Math.min(1, Math.max(G.trauma, 0.55));
+    }
     const was = G.gauge;
     G.gauge = Math.min(100, Math.round(G.combo * (100 / COMBO_MAX)));
     if (G.gauge >= 100 && was < 100 && !G.readyChimed) {
@@ -353,9 +403,30 @@
     }
   }
 
+  /* 위기 웨이브 적(무단투기범 무리·폭주족)은 빗자루 한 번에 잡힌다 — 웨이브 처치 수 반영 */
+  function defeatCrisis(e, strength, primary) {
+    if (e.dead || e.captured) return;
+    e.dead = true; e.flash = 0.12;
+    G.kills++; G.stats.caught++; G.stats.bonus++; G.stats.waveKills++;
+    const w = G.waveState.active;
+    if (w && e.waveId === w.id) w.killed++;
+    const coins = 8 + (strength >= 1.5 ? 4 : 0);
+    G.coins += coins;
+    addCombo(2);
+    G.timeLeft = Math.min(360, G.timeLeft + 1);
+    addFloater(e.x, e.y - 46, 'BONUS!', 'bonus');
+    addFloater(e.x + rand(-8, 8), e.y - 24, '+' + coins, 'coin');
+    burstSparks(e.x, e.y - 16, 12, 1, 220);
+    burstDebris(e.x, e.y - 16, 8, ['#ffcc3c', '#ffec82', '#fffcd6'], 150, 240);
+    if (primary) addShock(e.x, e.y - 14, { r0: 10, r1: 64, rays: 12, dur: 0.3, rings: 2 });
+    G.trauma = Math.min(1, G.trauma + 0.18);
+    if (global.CLEANERA) global.CLEANERA.kill();
+  }
+
   /* 행인 잡기: 방금 쓰레기를 버린 무단투기범이면 큰 보너스 */
   function catchPed(e, source, strength, primary) {
     if (e.dead || e.captured) return;
+    if (e.crisis) { defeatCrisis(e, strength, primary); return; }
     const bonus = e.recent > 0 && source !== 'sig';
     e.flash = 0.12;
     e.stun = Math.max(e.stun, bonus ? 0.85 : 0.22);
@@ -381,7 +452,7 @@
       G.coins += 1;
       addFloater(e.x, e.y - 34, '+1', 'coin');
       burstSparks(e.x, e.y - 14, 4, 1, 120, ['#d7f0ff', '#ffffff', '#9ad4ff']);
-      if (global.CLEANERA) global.CLEANERA.hit(1);
+      if (global.CLEANERA) global.CLEANERA.hit(1, G.combo >= 20 ? 1 : 0);
     }
   }
 
@@ -393,6 +464,12 @@
     const cols = ['#f2efe2', '#e8c33c', '#7bb34e', '#4aa5c9', '#c25b3f'];
     burstDebris(t.x, t.y, 5, cols, 80, 200);
     burstSparks(t.x, t.y - 4, 3, 1, 90, ['#eaf7ff', '#ffffff', '#b9e6ff']);
+    // 쓰레기 제거 순간 작은 먼지 폭발
+    for (let i = 0; i < 6; i++) {
+      const a = rand(0, Math.PI * 2), sp = rand(18, 64);
+      addParticle({ kind: 'dust', x: t.x, y: t.y - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.6 - 16, g: -12, drag: 2.6,
+        life: rand(0.22, 0.42), size: rand(4, 8), color: i % 2 ? '#efe9d6' : '#cfc6b0' });
+    }
     if (!silent && global.CLEANERA) global.CLEANERA.coin();
     if (!silent) addFloater(t.x, t.y - 14, '+1', 'coin');
     if (G.cleaned >= G.cleanGoal && G.phase === 'play') endGame(true, 'goal');
@@ -420,12 +497,19 @@
       if (score < bestScore) { bestScore = score; best = ang; }
     }
     for (const t of G.trash) { if (!t.cleaned && !t.captured) consider(t.x, t.y, 8); }
-    for (const e of G.enemies) { if (!e.dead && !e.captured && e.recent > 0) consider(e.x, e.y, 10); }
+    for (const e of G.enemies) { if (!e.dead && !e.captured && (e.recent > 0 || e.crisis)) consider(e.x, e.y, 10); }
     if (best != null) dir = best;
     a.dir = dir;
     p.face = dir;
     G.stats.swings++;
-    if (global.CLEANERA) global.CLEANERA.swing(step);
+    const hi = G.combo >= 20;
+    if (hi) {
+      // 20콤보 이상: 빗자루 잔상 + 타격음 강화(피치·레이어)
+      G.stats.highComboSwings++;
+      G.broomGhosts.push({ x: p.x, y: p.y, face: dir, step: step, t: 0, life: 0.18 });
+      if (G.broomGhosts.length > 8) G.broomGhosts.shift();
+    }
+    if (global.CLEANERA) global.CLEANERA.swing(step, hi ? 1 : 0);
   }
 
   function resolveSwing() {
@@ -440,7 +524,7 @@
       if (d > range + e.r) continue;
       const ang = Math.atan2(dy, dx);
       if (Math.abs(angDiff(ang, a.dir)) > half && d > 18) continue;
-      hits.push({ e: e, d: d, w: e.recent > 0 ? -100 : 0 });
+      hits.push({ e: e, d: d, w: (e.recent > 0 || e.crisis) ? -100 : 0 });
     }
     hits.sort(function (u, v) { return (u.d + u.w) - (v.d + v.w); });
     const use = hits.slice(0, maxT);
@@ -454,7 +538,7 @@
     }
     addSlash(p.x, p.y - 12, a.dir, half * 2, range + 12, step);
     G.stats.hits += use.length;
-    if (global.CLEANERA) global.CLEANERA.hit(step);
+    if (global.CLEANERA) global.CLEANERA.hit(step, G.combo >= 20 ? 1 : 0);
     G.trauma = Math.min(1, G.trauma + (step === 3 ? 0.14 : 0.04));
     if (use.length > 0) G.hitstop = Math.max(G.hitstop, (step === 3 ? 0.06 : 0.035));
   }
@@ -479,34 +563,36 @@
     if (G.phase !== 'play' && G.phase !== 'pause') return;
     G.phase = 'result';
     G.camLocked = false;
-    G.sig.active = false; G.timeScale = 1;
+    G.sig.active = false; G.timeScale = 1; G.camZoom = 1;
     G.result = {
       win: win, reason: reason || (win ? 'time' : 'hp'),
       kills: G.kills, cleaned: G.cleaned, caught: G.stats.caught,
       pct: Math.min(100, Math.round(G.cleaned / G.cleanGoal * 100)),
       coins: G.coins, maxCombo: G.maxCombo, time: G.elapsed,
       littered: G.stats.littered, pollution: pollutionPct(),
-      sigUsed: G.stats.sigUsed, sigCaptured: G.stats.sigCaptured
+      sigUsed: G.stats.sigUsed, sigCaptured: G.stats.sigCaptured,
+      wavesCleared: G.stats.wavesCleared, wavesFailed: G.stats.wavesFailed
     };
     if (global.CLEANERA) { if (win) global.CLEANERA.win(); else global.CLEANERA.lose(); }
   }
 
-  /* ------------------------------------------------------------------ 초대형 시그니처 */
+  /* ------------------------------------------------------------------ 필살기: 공통 */
   function fireSignature() {
     if (G.phase !== 'play' || G.sig.active || G.gauge < 100) return false;
     const s = G.sig;
     s.active = true; s.type = G.sigType; s.t = 0;
     s.cam0 = { x: G.cam.x, y: G.cam.y };
     s.grow = 0; s.burst = false; s.exploded = false; s.swept = false; s.bannerShown = false;
+    s.fade = 1; s.bright = 1; s.spiralAcc = 0; s.sparkAcc = 0;
     s.captured = []; s.capTrash = []; s.pileCount = 0;
-    s.dozerX = -300; s.dozerY = 396; s.dozerGone = false; s.slowT = 0; s.pulseT = 0; s.sweepT = 0;
+    s.dozerGone = false; s.wheelRot = 0; s.shadowAlpha = 0; s.tracks = []; s.trackAcc = 0; s.band = null;
+    s.slowT = 0; s.pulseT = 0; s.sweepT = 0;
     G.gauge = 0; G.combo = 0; G.comboTimer = 0; G.readyChimed = false;
     G.camLocked = true;
     G.player.atk.active = false;
     G.player.invuln = 4;
     G.player.dashT = 0;
-    G.trauma = 1;
-    G.flash = 0.14; G.flashColor = '#d8f2ff';
+    G.camZoom = 1;
     G.stats.sigUsed++;
     G.stats['sig_' + s.type]++;
     try {
@@ -514,18 +600,27 @@
       else if (global.navigator && global.navigator.vibrate) global.navigator.vibrate(120);
     } catch (e) { }
     if (s.type === 'tornado') {
-      s.slowT = 0.25; G.timeScale = 0.25;
+      // 발동 준비 0~8f: 0.3× 슬로우 · 밝기 0.75→1.15 · 흔들림 3px
+      s.slowT = TOR.PREP; G.timeScale = 0.3; s.bright = 0.75;
+      G.trauma = 0.58;
       if (global.CLEANERA) global.CLEANERA.tornado();
     } else {
-      captureForDozer();
+      // 시동 0~10f: 0.15× 정지감 · 그림자 먼저 등장 · 흔들림 2px · 차체는 화면 높이 22%로 축소
+      s.slowT = 0.12; G.timeScale = 0.15;
+      s.dozerH = Math.round(H * 0.22);
+      s.dozerW = Math.round(s.dozerH * 279 / 177);
+      s.dozerScale = 0.85;
+      s.dozerX = -(s.dozerW * 0.85 + 4);
+      G.trauma = 0.47;
       if (global.CLEANERA) global.CLEANERA.bulldozer();
     }
     return true;
   }
 
+  /* ---------------- 토네이도 (1.7초 = 102프레임) ---------------- */
   function tornadoCenter(t) {
     const u = t - 0.30;
-    return { x: 180 + Math.sin(u * 2.3) * 62, y: 318 + Math.sin(u * 3.1 + 0.6) * 44 };
+    return { x: 180 + Math.sin(u * 2.3) * 54, y: 318 + Math.sin(u * 3.1 + 0.6) * 40 };
   }
 
   function captureForTornado() {
@@ -537,12 +632,14 @@
       e.captured = true; e.capKind = 'tornado';
       const i = s.captured.length;
       e.sx0 = sx; e.sy0 = sy;
-      e.orbAng = Math.atan2(sy - 318, sx - 180);
-      e.orbR = 34 + ((i * 37) % 116);
-      e.orbSpd = 250 + ((i * 53) % 270);
+      e.orbAng = Math.atan2((sy - 318) / 0.5, sx - 180);
+      e.orbR = 30 + ((i * 41) % 120);          // 원형으로 고르게 분산
+      e.orbSpd = 220 + ((i * 53) % 260);       // 들어오는 궤적 속도 제각각
       e.orbDir = (i % 2) ? 1 : -1;
-      e.orbLift = 40 + ((i * 29) % 210);
-      e.capT = s.t; e.capDelay = (i % 5) * 0.045;
+      e.orbLift = 26 + ((i * 29) % 196);
+      e.orbTilt = 0.40 + (i % 5) * 0.035;
+      e.suckK = 0;
+      e.capT = s.t; e.capDelay = (i % 5) * 0.03;
       s.captured.push(e);
       G.stats.sigCaptured++;
     }
@@ -553,11 +650,12 @@
       t.captured = true; t.capKind = 'tornado';
       const i = s.capTrash.length;
       t.sx0 = sx; t.sy0 = sy;
-      t.orbAng = Math.atan2(sy - 318, sx - 180);
-      t.orbR = 22 + ((i * 31) % 132);
-      t.orbSpd = 300 + ((i * 47) % 300);
+      t.orbAng = Math.atan2((sy - 318) / 0.5, sx - 180);
+      t.orbR = 26 + ((i * 31) % 126);
+      t.orbSpd = 280 + ((i * 47) % 300);
       t.orbDir = (i % 2) ? -1 : 1;
       t.orbLift = 30 + ((i * 23) % 225);
+      t.suckK = 0;
       t.capT = s.t; t.capDelay = (i % 4) * 0.03;
       s.capTrash.push(t);
       G.stats.sigCaptured++;
@@ -571,20 +669,22 @@
     for (let i = 0; i < s.captured.length; i++) {
       const e = s.captured[i];
       const u = Math.max(0, s.t - e.capT - e.capDelay);
-      const k = clamp(u / 0.34, 0, 1), ke = easeOut(k);
-      const d0 = Math.hypot(e.sx0 - 180, e.sy0 - 318);
+      const k = clamp(u / 0.32, 0, 1), ke = easeOut(k);
+      e.suckK = ke;                               // 스케일 1.0 → 0.65 (렌더에서 사용)
+      const d0 = Math.hypot(e.sx0 - 180, (e.sy0 - 318) / 0.5);
       const rad = lerp(d0, e.orbR, ke);
       const ang = e.orbAng + e.orbDir * u * (0.4 + 0.6 * ke) * e.orbSpd * angMul;
       const lift = e.orbLift * ke;
       e.sx = cen.x + Math.cos(ang) * rad;
-      e.sy = cen.y + Math.sin(ang) * rad * 0.5 - lift + Math.sin(s.t * 9 + i) * 2.5;
-      e.orbX = rad; e.orbA = ang;
+      e.sy = cen.y + Math.sin(ang) * rad * e.orbTilt - lift + Math.sin(s.t * 9 + i) * 2.5;
+      e.orbX = rad; e.orbA = ang; e.orbLiftK = ke;
     }
     for (let i = 0; i < s.capTrash.length; i++) {
       const t = s.capTrash[i];
       const u = Math.max(0, s.t - t.capT - t.capDelay);
-      const k = clamp(u / 0.3, 0, 1), ke = easeOut(k);
-      const d0 = Math.hypot(t.sx0 - 180, t.sy0 - 318);
+      const k = clamp(u / 0.30, 0, 1), ke = easeOut(k);
+      t.suckK = ke;
+      const d0 = Math.hypot(t.sx0 - 180, (t.sy0 - 318) / 0.5);
       const rad = lerp(d0, t.orbR, ke);
       const ang = t.orbAng + t.orbDir * u * (0.4 + 0.6 * ke) * t.orbSpd * angMul;
       t.sx = cen.x + Math.cos(ang) * rad;
@@ -607,6 +707,14 @@
   const BIG_SPOTS = [[112, 208], [252, 182], [150, 356]];
   const SMALL_SPOTS = [[56, 300], [304, 300], [228, 420], [64, 420], [300, 400]];
 
+  function countWaveKill(e) {
+    if (!e.crisis) return;
+    G.stats.waveKills++;
+    const w = G.waveState.active;
+    if (w && e.waveId === w.id) w.killed++;
+  }
+
+  /* 대폭발(66~78f): 흰 플래시 4프레임 · 금색 원형 충격파 2개 · 먼지 파편 65개 · 흔들림 9px · 전부 제거 */
   function tornadoExplode() {
     const s = G.sig, c0 = s.cam0;
     s.exploded = true;
@@ -633,91 +741,137 @@
         addFloater(c0.x + spot[0], c0.y + spot[1], dmg + '!', 'dmg2');
       }
       e.dead = true; G.kills++; G.stats.sigKills++;
+      countWaveKill(e);
       G.coins += 4;
-      burstDebris(c0.x + e.sx, c0.y + e.sy, 6, ['#ffcc3c', '#ffec82', '#fffcd6', '#9ad4ff'], 190, 200);
-      burstSparks(c0.x + e.sx, c0.y + e.sy, 6, 1, 230, ['#ffffff', '#bff0ff', '#8fd4ff', '#ffe680']);
+      burstDebris(c0.x + e.sx, c0.y + e.sy, 4, ['#ffcc3c', '#ffec82', '#fffcd6', '#9ad4ff'], 190, 200);
+      burstSparks(c0.x + e.sx, c0.y + e.sy, 4, 1, 230, ['#ffffff', '#bff0ff', '#8fd4ff', '#ffe680']);
     }
     for (const t of s.capTrash) {
       if (t.cleaned) continue;
       t.cleaned = true; G.cleaned++; G.coins += 1;
-      burstSparks(c0.x + t.sx, c0.y + t.sy, 4, 1, 160, ['#ffffff', '#bff0ff', '#8fd4ff']);
+      burstSparks(c0.x + t.sx, c0.y + t.sy, 3, 1, 160, ['#ffffff', '#bff0ff', '#8fd4ff']);
     }
-    addShock(c0.x + s.cx, c0.y + s.cy, { r0: 26, r1: 260, rays: 60, dur: 0.6, rings: 5 });
-    addShock(c0.x + s.cx, c0.y + s.cy, { r0: 10, r1: 150, rays: 40, dur: 0.42, rings: 4 });
-    burstSparks(c0.x + s.cx, c0.y + s.cy, 70, 1, 380, ['#ffffff', '#bfe8ff', '#7fd0ff', '#ffe680']);
-    burstDebris(c0.x + s.cx, c0.y + s.cy, 40, ['#bfe8ff', '#ffffff', '#8fd4ff'], 320, 180);
-    if (total > 0) addFloater(c0.x + s.cx, c0.y + s.cy - 44, fmtComma(total) + '!', 'bomb');
-    G.trauma = 1;
-    G.flash = 0.20; G.flashColor = '#e6f7ff';
+    // 금색 원형 충격파 2개 (동심원 링 2겹씩, 방사형 광선 없음)
+    addShock(c0.x + s.cx, c0.y + s.cy, { r0: 26, r1: 250, rays: 0, rings: 2, dur: 0.48 });
+    addShock(c0.x + s.cx, c0.y + s.cy, { r0: 10, r1: 140, rays: 0, rings: 2, dur: 0.34 });
+    // 먼지 파편 65개
+    for (let i = 0; i < 65; i++) {
+      const a = rand(0, Math.PI * 2), spd = rand(90, 360);
+      addParticle({ kind: 'dust', x: c0.x + s.cx + Math.cos(a) * rand(6, 30), y: c0.y + s.cy + Math.sin(a) * rand(6, 30),
+        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd * 0.7 - 40, g: -20, drag: 1.8,
+        life: rand(0.3, 0.7), size: rand(6, 14), color: ['#e8f4ff', '#cfe9ff', '#ffffff', '#ffe9a0'][i % 4] });
+    }
+    burstSparks(c0.x + s.cx, c0.y + s.cy, 36, 1, 380, ['#ffffff', '#bfe8ff', '#7fd0ff', '#ffe680']);
+    if (total > 0) addFloater(c0.x + 180, c0.y + 292, fmtComma(total) + '!', 'bomb');
+    G.trauma = 1;                                   // 흔들림 9px
+    G.flash = 0.30; G.flashColor = '#ffffff'; G.flashDecay = 4.5;   // 흰 플래시 4프레임
     if (global.CLEANERA) global.CLEANERA.explosion();
     s.captured = []; s.capTrash = [];
+  }
+
+  function spawnSpiralParticle(s) {
+    const a = rand(0, Math.PI * 2), rr = rand(60, 190), lift = rand(0, 30);
+    const x = s.cx + Math.cos(a) * rr, y = s.cy + Math.sin(a) * rr * 0.4 - lift;
+    const w = screenToWorld(x, y);
+    const inward = 0.55 + Math.random() * 0.5;
+    addParticle({ kind: 'spark', x: w.x, y: w.y, vx: -Math.sin(a) * 150 * inward - Math.cos(a) * 90, vy: Math.cos(a) * 90 * inward - 60,
+      g: 0, drag: 0.9, life: rand(0.25, 0.5), size: rand(1.5, 3), color: ['#ffffff', '#bfe8ff', '#ffe680', '#8fd4ff'][(Math.random() * 4) | 0] });
   }
 
   function updateTornado(realDt) {
     const s = G.sig;
     s.t += realDt;
-    if (s.t < 0.30) {
+    if (s.t < TOR.PREP) {
+      // 0~8f 발동 준비: 밝기 0.75→1.15, 플레이어 주변 60px 흰색 섬광, 수렴 먼지
+      s.bright = lerp(0.75, 1.15, clamp(s.t / TOR.PREP, 0, 1));
+      const p0 = worldToScreen(G.player.x, G.player.y);
       for (let k = 0; k < 2; k++) {
-        const a = rand(0, Math.PI * 2), r = rand(70, 130);
-        const px = 180 + Math.cos(a) * r, py = 318 + Math.sin(a) * r;
+        const a = rand(0, Math.PI * 2), r = rand(60, 110);
+        const px = p0.x + Math.cos(a) * r, py = p0.y + Math.sin(a) * r;
         const w = screenToWorld(px, py);
-        const p0 = worldToScreen(G.player.x, G.player.y);
-        addParticle({ kind: 'spark', x: w.x, y: w.y, vx: (p0.x - px) * 3.2 + Math.cos(a + 1.5) * 90, vy: (p0.y - py) * 3.2 + Math.sin(a + 1.5) * 90,
-          g: 0, drag: 1.2, life: 0.3, size: 2, color: k ? '#bfe8ff' : '#ffec82' });
+        addParticle({ kind: 'spark', x: w.x, y: w.y, vx: (p0.x - px) * 5 + Math.cos(a + 1.5) * 60, vy: (p0.y - py) * 5 + Math.sin(a + 1.5) * 60,
+          g: 0, drag: 0.8, life: 0.16, size: 2, color: k ? '#bfe8ff' : '#ffec82' });
+      }
+      return;
+    }
+    if (!s.burst) {
+      s.burst = true;
+      // 9~25f 소용돌이 생성: 바닥 먼지 입자 35개
+      const c0 = tornadoCenter(s.t);
+      s.cx = c0.x; s.cy = c0.y;
+      for (let i = 0; i < 35; i++) {
+        const a = rand(0, Math.PI * 2), rr = rand(20, 150);
+        const w = screenToWorld(s.cx + Math.cos(a) * rr, s.cy + 200 + Math.sin(a) * rr * 0.28);
+        addParticle({ kind: 'dust', x: w.x, y: w.y, vx: -Math.cos(a) * rand(20, 70), vy: rand(-60, -18), g: -10, drag: 1.3,
+          life: rand(0.3, 0.6), size: rand(8, 18), color: '#c8e6ff' });
+      }
+      G.trauma = Math.max(G.trauma, 0.3);
+    }
+    const growK = clamp((s.t - TOR.PREP) / (TOR.GROW - TOR.PREP), 0, 1);
+    s.grow = easeOut(growK);
+    const c = tornadoCenter(s.t);
+    s.cx = c.x; s.cy = c.y; s.R = 172 * s.grow;
+    s.bright = s.t < TOR.GROW ? lerp(1.15, 1.0, growK) : 1.0;
+    // 카메라 줌: 1.0 → 1.12 (9~25f) 유지, 1.12 → 1.0 (79~102f)
+    if (s.t < TOR.GROW) G.camZoom = lerp(1.0, 1.12, easeOut(growK));
+    else if (s.t < TOR.BURST) G.camZoom = 1.12;
+    else G.camZoom = lerp(1.12, 1.0, clamp((s.t - TOR.BURST) / (TOR.END - TOR.BURST), 0, 1));
+
+    if (s.t < TOR.SUCK) {
+      // 26~65f 흡입: 적은 원형으로 분산돼 각자 다른 궤적으로 빨려 들어간다
+      captureForTornado();
+      updateTornadoCaptured();
+      // 나선형 입자 50개
+      s.spiralAcc += realDt * 52;
+      while (s.spiralAcc >= 1) { s.spiralAcc -= 1; spawnSpiralParticle(s); }
+      if (Math.random() < 0.5) {
+        const ww = screenToWorld(s.cx + rand(-70, 70), s.cy + 196 + rand(-10, 12));
+        addParticle({ kind: 'dust', x: ww.x, y: ww.y, vx: rand(-90, 90), vy: rand(-34, -6), g: -10, drag: 1.2,
+          life: rand(0.3, 0.6), size: rand(10, 18), color: '#c8e6ff' });
       }
     } else {
-      if (!s.burst) {
-        s.burst = true;
-        addShock(G.player.x, G.player.y - 8, { r0: 34, r1: 150, rays: 44, dur: 0.55, rings: 5 });
-        burstSparks(G.player.x, G.player.y - 6, 46, 1, 300, ['#ffffff', '#bff0ff', '#8fd4ff', '#ffe680']);
-        G.flash = 0.16; G.flashColor = '#dff4ff';
-        if (global.CLEANERA) global.CLEANERA.hit(3);
-      }
-      s.grow = Math.min(1, s.grow + realDt / 0.22);
-      const c = tornadoCenter(s.t);
-      s.cx = c.x; s.cy = c.y; s.R = 172 * s.grow;
-      if (s.t < 2.30) {
-        captureForTornado();
-        updateTornadoCaptured();
-        if (Math.random() < 0.55) {
-          const ww = screenToWorld(s.cx + rand(-80, 80), s.cy + 196 + rand(-10, 12));
-          addParticle({ kind: 'dust', x: ww.x, y: ww.y, vx: rand(-90, 90), vy: rand(-34, -6), g: -10, drag: 1.2,
-            life: rand(0.3, 0.6), size: rand(10, 20), color: '#c8e6ff' });
+      if (!s.exploded) tornadoExplode();
+      // 79~102f 청소 완료: 금색 반짝이 30개
+      if (s.t < TOR.END - 0.12) {
+        s.sparkAcc += realDt * 62;
+        while (s.sparkAcc >= 1) {
+          s.sparkAcc -= 1;
+          const a = rand(0, Math.PI * 2), rr = rand(20, 190), w = screenToWorld(s.cx + Math.cos(a) * rr, s.cy + Math.sin(a) * rr * 0.55);
+          addParticle({ kind: 'spark', x: w.x, y: w.y, vx: rand(-20, 20), vy: rand(-70, -20), g: 40, drag: 0.8,
+            life: rand(0.25, 0.45), size: rand(2, 3.5), color: Math.random() < 0.5 ? '#ffe680' : '#fff6c0' });
         }
-        if (s.t > 1.02 && !s.bannerShown) {
-          s.bannerShown = true;
-          showBanner('PERFECT CLEAN!', 1.9);
-          if (global.CLEANERA) global.CLEANERA.banner();
-        }
-      } else {
-        if (!s.exploded) tornadoExplode();
-        const fade = clamp(1 - (s.t - 2.30) / 0.7, 0, 1);
-        s.grow = Math.min(s.grow, fade);
       }
-      if (s.t >= 2.9) G.camLocked = false;
-      if (s.t >= 3.8) { s.active = false; G.timeScale = 1; }
+      if (!s.bannerShown && s.t >= TOR.BURST) {
+        s.bannerShown = true;
+        showBanner('PERFECT CLEAN!', 1.35, { tone: 'cyan' });
+        if (global.CLEANERA) global.CLEANERA.banner();
+      }
     }
+    s.fade = s.t >= TOR.SUCK ? clamp(1 - (s.t - TOR.SUCK) / (TOR.END - TOR.SUCK), 0, 1) : 1;
+    if (s.t >= TOR.END) { s.active = false; G.timeScale = 1; G.camZoom = 1; G.camLocked = false; }
   }
 
-  /* ---------------- 불도저 ---------------- */
-  const DOZER_BLADE = 252;
-  const DOZER_W = 279, DOZER_H = 177;
+  /* ---------------- 불도저 (1.6초 = 96프레임) ---------------- */
+  const DOZER_BLADE_K = 0.94;   // PNG 폭 기준 밀판 앞면 위치
 
   function addPileSlot(o) {
     const s = G.sig, i = s.pileCount++;
     const ang = i * 2.399963;
-    const rr = Math.min(1, Math.sqrt((i + 0.5) / 46));
-    o.slotX = 54 + Math.cos(ang) * rr * 50 + (i % 3) * 2;
-    o.slotY = -8 + Math.sin(ang) * rr * 74 + (i % 2) * 4;
+    const rr = Math.min(1, Math.sqrt((i + 0.5) / 40));
+    o.slotX = 8 + (Math.cos(ang) * rr * 0.5 + 0.5) * 44;   // 밀판 앞 8~52px
+    o.slotY = -56 + (Math.sin(ang) * rr + 0.5) * 104 + (i % 3) * 2;
     o.slotI = i;
   }
 
-  function captureForDozer() {
+  /* 밀판이 지나간(bladeX 이하) 적·쓰레기만 흡수해 밀판 앞에 쌓는다 */
+  function captureForDozer(bladeX) {
     const s = G.sig, c0 = s.cam0;
+    const reach = bladeX + 6;
     for (const e of G.enemies) {
       if (e.captured || e.dead) continue;
       const sx = e.x - c0.x, sy = e.y - c0.y;
       if (sx < -30 || sx > 395 || sy < -30 || sy > 670) continue;
+      if (sx > reach) continue;
       e.captured = true; e.capKind = 'dozer';
       e.sx0 = sx; e.sy0 = sy; e.capT = s.t; e.flash = 0.12;
       addPileSlot(e);
@@ -728,6 +882,7 @@
       if (t.cleaned || t.captured) continue;
       const sx = t.x - c0.x, sy = t.y - c0.y;
       if (sx < -20 || sx > 380 || sy < -20 || sy > 660) continue;
+      if (sx > reach) continue;
       t.captured = true; t.capKind = 'dozer';
       t.sx0 = sx; t.sy0 = sy; t.capT = s.t;
       addPileSlot(t);
@@ -736,25 +891,25 @@
     }
   }
 
-  function updateDozerPile() {
+  function updateDozerPile(bladeX) {
     const s = G.sig;
-    const bladeX = s.dozerX + DOZER_BLADE;
     const all = s.captured.concat(s.capTrash);
     for (let i = 0; i < all.length; i++) {
       const o = all[i];
       const u = Math.max(0, s.t - o.capT);
-      const k = easeOut(clamp(u / 0.18, 0, 1));
+      const k = easeOut(clamp(u / 0.16, 0, 1));
       const wob = Math.sin(s.t * 26 + o.slotI * 1.7) * 2.2 * k;
       const tx = bladeX + o.slotX + wob;
-      const ty = s.dozerY + o.slotY + Math.cos(s.t * 22 + o.slotI) * 2.0 * k;
+      const ty = s.dozerY - 26 + o.slotY + Math.cos(s.t * 22 + o.slotI) * 2.0 * k;
       o.sx = lerp(o.sx0, tx, k);
       o.sy = lerp(o.sy0, ty, k);
     }
   }
 
+  /* 최종 충격(76~85f): 마지막 적·쓰레기 제거 · 금색 충격파 1회 · 흔들림 8px · 흰 플래시 3프레임 */
   function dozerSweepOff() {
     const s = G.sig, c0 = s.cam0;
-    const bladeX = s.dozerX + DOZER_BLADE;
+    const bladeX = s.dozerX + s.dozerW * DOZER_BLADE_K;
     s.swept = true; s.sweepT = s.t;
     let total = 0;
     const n = s.captured.length;
@@ -779,6 +934,7 @@
         addFloater(c0.x + spot[0], c0.y + spot[1] - 12, dmg + '!', 'dmg2');
       }
       e.dead = true; G.kills++; G.stats.sigKills++;
+      countWaveKill(e);
       G.coins += 4;
       for (let k = 0; k < 3; k++) {
         addParticle({ kind: 'debris', x: c0.x + e.sx, y: c0.y + e.sy, vx: rand(260, 520), vy: rand(-120, 60),
@@ -791,11 +947,12 @@
       addParticle({ kind: 'debris', x: c0.x + t.sx, y: c0.y + t.sy, vx: rand(240, 460), vy: rand(-100, 40), g: 160, drag: 0.8,
         life: 0.35, size: 2, color: '#efece0' });
     }
-    addShock(c0.x + bladeX + 4, c0.y + s.dozerY, { r0: 24, r1: 190, rays: 40, dur: 0.45, rings: 4, dirDeg: 0, spread: Math.PI * 0.95 });
-    burstSparks(c0.x + bladeX - 40, c0.y + s.dozerY, 46, 1, 340);
-    if (total > 0) addFloater(c0.x + 180, c0.y + 250, fmtComma(total) + '!', 'bomb');
-    showBanner('CLEAN SWEEP!', 1.9);
-    G.trauma = 1; G.flash = 0.18; G.flashColor = '#fff2c0';
+    // 금색 충격파 1회
+    addShock(c0.x + Math.min(340, Math.max(30, bladeX - 40)), c0.y + s.dozerY - 40, { r0: 20, r1: 170, rays: 0, rings: 2, dur: 0.36 });
+    burstSparks(c0.x + bladeX - 30, c0.y + s.dozerY - 40, 24, 1, 300, ['#fffcd6', '#ffec82', '#ffcc3c', '#e88e14']);
+    if (total > 0) addFloater(c0.x + 180, c0.y + 292, fmtComma(total) + '!', 'bomb');
+    showBanner('CLEAN SWEEP!', 1.35, { tone: 'gold' });
+    G.trauma = 0.94; G.flash = 0.26; G.flashColor = '#ffffff'; G.flashDecay = 4.5;
     if (global.CLEANERA) { global.CLEANERA.explosion(); global.CLEANERA.banner(); }
     s.captured = []; s.capTrash = [];
   }
@@ -803,42 +960,77 @@
   function updateDozer(realDt) {
     const s = G.sig;
     s.t += realDt;
-    if (s.t < 0.35) {
+    const w = s.dozerW, h = s.dozerH;
+
+    // 0~10f 시동: 바닥 그림자 먼저 등장, 차체는 아직 화면 밖
+    if (s.t < DOZ.PREP) {
+      s.shadowAlpha = clamp(s.t / 0.12, 0, 1);
+      s.dozerX = -(w * 0.85 + 4);
+      s.dozerScale = 0.85;
       for (let k = 0; k < 2; k++) {
-        const w = screenToWorld(rand(0, 40), rand(300, 520));
-        addParticle({ kind: 'dust', x: w.x, y: w.y, vx: rand(120, 260), vy: rand(-20, 20), g: -10, drag: 1.4,
+        const ww = screenToWorld(rand(0, 46), rand(s.dozerY - 10, s.dozerY + 14));
+        addParticle({ kind: 'dust', x: ww.x, y: ww.y, vx: rand(120, 240), vy: rand(-26, 6), g: -10, drag: 1.4,
           life: rand(0.25, 0.45), size: rand(8, 16), color: '#b9b1a0' });
       }
       return;
     }
-    const T_TRAVEL = 1.6;
-    const p = (s.t - 0.35) / T_TRAVEL;
-    s.dozerX = -300 + 780 * p;
-    const bladeX = s.dozerX + DOZER_BLADE;
-    captureForDozer();
-    updateDozerPile();
-
-    s.pulseT -= realDt;
-    if (s.pulseT <= 0 && bladeX > -20 && bladeX < 380) {
-      s.pulseT = 0.16;
-      const w = screenToWorld(bladeX + 2, s.dozerY);
-      addShock(w.x, w.y, { r0: 14, r1: 104, rays: 22, dur: 0.3, rings: 3, dirDeg: 0, spread: Math.PI * 0.92 });
+    s.shadowAlpha = 1;
+    // 11~75f 돌진·전면 청소: 왼쪽 밖 → 오른쪽(밀판이 화면 오른쪽 끝에 닿는 76f까지)
+    const xEnd = W - w * DOZER_BLADE_K;
+    if (s.t < DOZ.SWEEP) {
+      const k = clamp((s.t - DOZ.PREP) / (DOZ.SWEEP - DOZ.PREP), 0, 1);
+      s.dozerX = lerp(-(w * 0.85 + 4), xEnd, k);
+    } else {
+      // 86~96f 퇴장: 오른쪽 밖으로 빠르게 빠져나간다
+      const k = clamp((s.t - DOZ.SWEEP) / (DOZ.END - DOZ.SWEEP), 0, 1);
+      s.dozerX = lerp(xEnd, W + 30, k);
     }
-    for (let k = 0; k < 2; k++) {
-      const w = screenToWorld(bladeX - rand(0, 30) + rand(-150, 20), s.dozerY + rand(-70, 78));
-      addParticle({ kind: 'dust', x: w.x, y: w.y, vx: rand(-90, -10), vy: rand(-30, 10), g: -14, drag: 1.5,
-        life: rand(0.3, 0.6), size: rand(9, 18), color: (k % 2) ? '#b9b1a0' : '#9ea3a8' });
+    // 돌진 구간(11~28f) 스케일 0.85→1.0
+    s.dozerScale = lerp(0.85, 1.0, easeOut(clamp((s.t - DOZ.PREP) / (DOZ.RUSH - DOZ.PREP), 0, 1)));
+    // 바퀴 회전 속도 상승
+    s.wheelRot += realDt * (6 + 30 * clamp((s.t - DOZ.PREP) / (DOZ.SWEEP - DOZ.PREP), 0, 1));
+    const sc = s.dozerScale;
+    const curW = w * sc, curH = h * sc;
+    const bladeX = s.dozerX + curW * DOZER_BLADE_K;
+    const scl = (h * sc) / 177;   // PNG 좌표 → 화면 배율
+
+    // 타이어 자국 (0.6초 유지) — 뒤·앞 바퀴 중심
+    s.trackAcc += realDt;
+    if (s.trackAcc >= 0.03 && s.t < DOZ.IMPACT) {
+      s.trackAcc = 0;
+      const wy = s.dozerY - curH + 6 + 146 * scl;
+      s.tracks.push({ x: s.dozerX + 52 * scl, y: wy, t: 0, life: 0.6 });
+      s.tracks.push({ x: s.dozerX + 151 * scl, y: wy, t: 0, life: 0.6 });
+      if (s.tracks.length > 120) s.tracks.splice(0, s.tracks.length - 120);
+    }
+    // 지나간 자리 깨끗한 띠 (0.5초 유지 — 충격 뒤부터 페이드)
+    if (bladeX > 10) {
+      if (!s.band) s.band = { x0: 0, x1: 0, y: s.dozerY - 40, t: 0, life: 0.5 };
+      s.band.x1 = Math.max(s.band.x1, Math.min(W, bladeX));
+      s.band.x0 = Math.max(0, s.dozerX + curW * 0.12);
+    }
+
+    // 밀판이 지나간 적·쓰레기 흡수 → 밀판 앞에 쌓기
+    if (s.t < DOZ.SWEEP) captureForDozer(bladeX);
+    updateDozerPile(bladeX);
+
+    // 바퀴 뒤 먼지 구름 + 밀판 잔불티
+    for (let k2 = 0; k2 < 2; k2++) {
+      const ww = screenToWorld(s.dozerX + rand(-8, 44) * sc, s.dozerY + rand(-36, 6));
+      addParticle({ kind: 'dust', x: ww.x, y: ww.y, vx: rand(-110, -20), vy: rand(-40, 8), g: -14, drag: 1.4,
+        life: rand(0.3, 0.55), size: rand(9, 17), color: k2 % 2 ? '#b9b1a0' : '#9ea3a8' });
     }
     if (Math.random() < 0.7) {
-      const w = screenToWorld(bladeX - 6, s.dozerY + rand(-60, 66));
-      addParticle({ kind: 'spark', x: w.x, y: w.y, vx: rand(120, 360), vy: rand(-160, -20), g: 420, drag: 1.2,
-        life: rand(0.15, 0.3), size: 2, color: Math.random() < 0.5 ? '#fffcd6' : '#ffcc3c' });
+      const ww = screenToWorld(bladeX - 4, s.dozerY - 40 + rand(-46, 40));
+      addParticle({ kind: 'spark', x: ww.x, y: ww.y, vx: rand(100, 300), vy: rand(-150, -20), g: 420, drag: 1.2,
+        life: rand(0.14, 0.28), size: 2, color: Math.random() < 0.5 ? '#fffcd6' : '#ffcc3c' });
     }
-
-    if (!s.swept && bladeX >= 350) dozerSweepOff();
-    if (s.dozerX > 470) s.dozerGone = true;
-    if (s.t >= 2.2) G.camLocked = false;
-    if (s.t >= 3.4) { s.active = false; G.timeScale = 1; }
+    // 진행 방향 흔들림 (작게)
+    G.trauma = Math.max(G.trauma, 0.30);
+    // 76f 최종 충격
+    if (!s.swept && s.t >= DOZ.SWEEP) dozerSweepOff();
+    // 96f 종료
+    if (s.t >= DOZ.END) { s.active = false; G.timeScale = 1; G.camLocked = false; s.dozerGone = true; }
   }
 
   /* ------------------------------------------------------------------ 업데이트: 플레이어 */
@@ -918,7 +1110,49 @@
     return s >= 0 ? 'down' : 'up';
   }
 
-  /* ------------------------------------------------------------------ 업데이트: 행인 (보행·무단투기·오토바이) */
+  /* ------------------------------------------------------------------ 업데이트: 행인 (보행·무단투기·오토바이) + 위기 웨이브 적 */
+  function updateCrisisLitterer(e, dt) {
+    const p = G.player, b = G.map.bounds;
+    if (e.stun > 0) { e.stun -= dt; return; }
+    e.walkT += dt * e.spd / 5;
+    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 1;
+    e.face = dx >= 0 ? 1 : -1; e.dirX = e.face;
+    if (d > 60) {
+      // 플레이어 쪽으로 적극 접근
+      e.x += dx / d * e.spd * dt; e.y += dy / d * e.spd * dt;
+    } else {
+      // 가까워지면 주위를 맴돌며 쓰레기를 던진다
+      e.x += -dy / d * e.strDir * 16 * dt; e.y += dx / d * e.strDir * 16 * dt;
+    }
+    e.x = clamp(e.x, b.x0 + 8, b.x1 - 8); e.y = clamp(e.y, b.y0 + 10, b.y1 - 6);
+    e.throwT -= dt;
+    if (e.throwT <= 0) {
+      e.throwT = rand(1.3, 1.9) / (G.litterMul || 1);
+      const tx = clamp(p.x + rand(-28, 28), 20, W - 20), ty = clamp(p.y + rand(10, 40), 40, H - 8);
+      const keys = ['bag', 'can', 'box'], key = keys[(Math.random() * 3) | 0], img = G.S.trash[key];
+      if (img) {
+        e.tossT = 0.36; e.recent = 4.0;
+        G.litterFx.push({ key: key, img: img, x0: e.x, y0: e.y - 18, x1: tx, y1: ty, t: 0, dur: 0.36, dirX: e.face >= 0 ? 1 : -1, land: false });
+      }
+    }
+  }
+
+  function updateCrisisBiker(e, dt) {
+    if (e.stun > 0) { e.stun -= dt; return; }
+    const p = G.player, b = G.map.bounds;
+    e.walkT += dt * 18;
+    const want = Math.atan2(p.y - e.y, p.x - e.x);
+    e.ang = e.ang == null ? want : e.ang + angDiff(want, e.ang) * Math.min(1, dt * 2.0);
+    e.age += dt;
+    const sp = e.spd * Math.min(1, 0.45 + e.age * 1.5);
+    e.x += Math.cos(e.ang) * sp * dt; e.y += Math.sin(e.ang) * sp * dt;
+    e.face = Math.cos(e.ang) >= 0 ? 1 : -1; e.dirX = e.face;
+    if (e.x < b.x0 + 12) { e.x = b.x0 + 12; e.ang = Math.PI - e.ang; }
+    if (e.x > b.x1 - 12) { e.x = b.x1 - 12; e.ang = Math.PI - e.ang; }
+    if (e.y < b.y0 + 12) { e.y = b.y0 + 12; e.ang = -e.ang; }
+    if (e.y > b.y1 - 12) { e.y = b.y1 - 12; e.ang = -e.ang; }
+  }
+
   function updatePedestrians(dt) {
     const p = G.player, list = G.enemies;
     for (let i = 0; i < list.length; i++) {
@@ -927,7 +1161,6 @@
       if (e.flash > 0) e.flash -= dt;
       if (e.hitCd > 0) e.hitCd -= dt;
       if (e.recent > 0) e.recent -= dt;
-      e.walkT += dt * (e.pat === 'bike' ? 16 : e.spd / 5.5);
 
       // 넉백
       if (e.kx) {
@@ -935,20 +1168,26 @@
         e.kx *= Math.exp(-6 * dt);
         if (Math.abs(e.kx) < 4) e.kx = 0;
       }
-      if (e.stun > 0) {
-        e.stun -= dt;
+
+      if (e.crisis) {
+        // 위기 웨이브: 적극 접근·방해 (평상시 행인과 완전히 다른 AI)
+        if (e.role === 'biker') updateCrisisBiker(e, dt); else updateCrisisLitterer(e, dt);
       } else {
-        // 자기 갈 길을 간다 (좌→우 / 우→좌)
-        e.dirX = e.face >= 0 ? 1 : -1;
-        const sp = e.spd * (e.pat === 'bike' ? 1 : 1);
-        e.x += e.dirX * sp * dt;
-        e.y += (e.laneY - e.y) * Math.min(1, dt * 5);
-        // 무단투기: 일정 간격으로 발밑에 쓰레기를 툭 버린다
-        if (e.litterer) {
-          e.litterT -= dt;
-          if (e.litterT <= 0) {
-            e.litterT = rand(1.5, 3.5);
-            dropLitter(e);
+        e.walkT += dt * (e.pat === 'bike' ? 16 : e.spd / 5.5);
+        if (e.stun > 0) {
+          e.stun -= dt;
+        } else {
+          // 자기 갈 길을 간다 (좌→우 / 우→좌)
+          e.dirX = e.face >= 0 ? 1 : -1;
+          e.x += e.dirX * e.spd * dt;
+          e.y += (e.laneY - e.y) * Math.min(1, dt * 5);
+          // 무단투기: 일정 간격으로 발밑에 쓰레기를 툭 버린다 (위기 중엔 1.4배 자주)
+          if (e.litterer) {
+            e.litterT -= dt;
+            if (e.litterT <= 0) {
+              e.litterT = rand(2.5, 3.5) / (G.litterMul || 1);
+              dropLitter(e);
+            }
           }
         }
       }
@@ -966,8 +1205,8 @@
           }
         }
       }
-      // 화면 밖으로 나가면 퇴장
-      if (e.x < -46 || e.x > W + 46) e.dead = true;
+      // 화면 밖으로 나가면 퇴장 (평상시 행인만 — 위기 적은 플레이어를 쫓는다)
+      if (!e.crisis && (e.x < -46 || e.x > W + 46)) e.dead = true;
     }
     // 행인끼리 살짝 겹치면 좌우로 비켜선다 (오토바이는 간격을 더 넓게)
     for (let i = 0; i < list.length; i++) {
@@ -987,6 +1226,149 @@
       }
     }
     G.enemies = list.filter(function (e) { return !e.dead; });
+  }
+
+  /* ------------------------------------------------------------------ 위기 웨이브 (오염 폭주) */
+  function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+
+  function countWaveAlive(id) {
+    let n = 0;
+    for (const e of G.enemies) if (e.waveId === id && !e.dead && !e.captured) n++;
+    return n;
+  }
+
+  function spawnWaveEnemy(role, w) {
+    const b = G.map.bounds, p = G.player;
+    let key, x, y, dirX = 1;
+    if (role === 'litterer') {
+      const walkKeys = G.map.enemyKeys.filter(function (k) { const d = DEF[G.regionKey][k]; return d.pat === 'walk' && d.litter >= 0.7; });
+      key = walkKeys.length ? walkKeys[(Math.random() * walkKeys.length) | 0] : 'litterer';
+      // 화면 가장자리(맵 테두리)에서 등장
+      const side = (Math.random() * 4) | 0;
+      if (side === 0) { x = b.x0 + 8; y = rand(b.y0 + 20, b.y1 - 12); }
+      else if (side === 1) { x = b.x1 - 8; y = rand(b.y0 + 20, b.y1 - 12); }
+      else if (side === 2) { x = rand(b.x0 + 16, b.x1 - 16); y = b.y0 + 12; }
+      else { x = rand(b.x0 + 16, b.x1 - 16); y = b.y1 - 8; }
+      dirX = x < p.x ? 1 : -1;
+    } else {
+      const bikeKeys = G.map.enemyKeys.filter(function (k) { return DEF[G.regionKey][k].pat === 'bike'; });
+      key = bikeKeys.length ? bikeKeys[(Math.random() * bikeKeys.length) | 0] : 'biker';
+      const left = Math.random() < 0.5;
+      x = left ? b.x0 + 10 : b.x1 - 10;
+      y = rand(b.y0 + 30, b.y1 - 24);
+      dirX = left ? 1 : -1;
+    }
+    const e = makePed(key, x, y, dirX, y);
+    if (!e) return null;
+    e.crisis = true; e.role = role; e.waveId = w.id;
+    e.litterT = 999; e.litterer = false; e.recent = 0;
+    if (role === 'litterer') {
+      e.spd = rand(46, 60);
+      e.throwT = rand(0.5, 1.1);
+      e.strDir = Math.random() < 0.5 ? 1 : -1;
+      e.dmg = 0;
+    } else {
+      e.spd = rand(92, 120);
+      e.dmg = 12;
+      e.ang = Math.atan2(p.y - y, p.x - x);
+      e.age = 0; e.hitCd = 0; e.stun = 0; e.kx = 0;
+    }
+    return e;
+  }
+
+  function startWave(spec, isPollution) {
+    const ws = G.waveState;
+    if (ws.active) return null;
+    const nL = randInt(spec.litterers[0], spec.litterers[1]);
+    const nB = randInt(spec.bikers[0], spec.bikers[1]);
+    const w = { id: ++ws.seq, kind: spec.kind, name: spec.name, t: 0, dur: spec.dur, total: nL + nB,
+      killed: 0, alive: nL + nB, isPollution: !!isPollution, reward: spec.reward, surge: spec.surge };
+    ws.active = w; ws.lastKind = spec.kind;
+    for (let i = 0; i < nL; i++) spawnWaveEnemy('litterer', w);
+    for (let i = 0; i < nB; i++) spawnWaveEnemy('biker', w);
+    showBanner('오염 폭주!', 1.5, { tone: 'red', sub: (isPollution ? '오염도 85% 돌파' : spec.name) + ' · 무리 ' + (nL + nB) + '명 돌입!' });
+    G.trauma = Math.min(1, Math.max(G.trauma, 0.5));
+    if (global.CLEANERA) global.CLEANERA.wave();
+    ws.history.push({ kind: spec.kind, start: Math.round(G.elapsed * 10) / 10, total: nL + nB });
+    return w;
+  }
+
+  /* 오염도 보너스 감소: 쓰레기 n개를 연출과 함께 치운다 */
+  function reduceTrash(n) {
+    let removed = 0;
+    for (let i = G.trash.length - 1; i >= 0 && removed < n; i--) {
+      const t = G.trash[i];
+      if (t.cleaned || t.captured) continue;
+      t.cleaned = true; removed++;
+      burstSparks(t.x, t.y - 6, 3, 1, 120, ['#ffffff', '#bfe8ff', '#ffe680']);
+    }
+    return removed;
+  }
+
+  function waveCleared(w) {
+    const ws = G.waveState;
+    const rw = w.reward;
+    const removed = reduceTrash(rw.clean);
+    G.coins += rw.coins;
+    G.timeLeft = Math.min(360, G.timeLeft + rw.time);
+    addCombo(rw.combo);
+    ws.cleared++; ws.active = null; ws.pollCool = POLL_WAVE_COOLDOWN;
+    G.stats.wavesCleared++;
+    G.litterMul = 1;
+    showBanner('WAVE CLEAR!', 1.5, { tone: 'green', sub: '오염도 -' + Math.round(removed / POLLUTION_MAX * 100) + '% · +' + rw.coins + '코인 · +' + rw.combo + '콤보' });
+    if (global.CLEANERA) global.CLEANERA.waveClear();
+    burstSparks(G.player.x, G.player.y - 20, 30, 1, 260, ['#ffffff', '#ffe680', '#b8ff86', '#ffec82']);
+    G.trauma = Math.min(1, Math.max(G.trauma, 0.4));
+  }
+
+  function surgePollution(n) {
+    let added = 0;
+    for (let i = 0; i < n; i++) {
+      for (let tries = 0; tries < 12; tries++) {
+        const x = rand(24, W - 24), y = rand(40, H - 14);
+        if (hitsFountain(x, y, 12)) continue;
+        spawnTrashAt(x, y); added++; break;
+      }
+    }
+    return added;
+  }
+
+  function waveFailed(w) {
+    const ws = G.waveState;
+    // 남은 위기 무리는 도망가고 오염도가 급증한다
+    for (const e of G.enemies) {
+      if (e.waveId === w.id && !e.dead && !e.captured) {
+        e.dead = true;
+        burstDebris(e.x, e.y - 10, 5, ['#7a6a5a', '#b9b2a0', '#5a5a5a'], 80, 160);
+      }
+    }
+    ws.failed++; ws.active = null; ws.pollCool = POLL_WAVE_COOLDOWN;
+    G.stats.wavesFailed++;
+    G.litterMul = 1;
+    const add = surgePollution(w.surge);
+    showBanner('오염 급증!', 1.4, { tone: 'red', sub: '무리를 놓쳤어요 · 쓰레기 +' + add });
+    G.trauma = Math.min(1, Math.max(G.trauma, 0.7));
+    if (global.CLEANERA) global.CLEANERA.hurt();
+    if (G.trash.length >= POLLUTION_MAX) endGame(false, 'pollution');
+  }
+
+  /* 시간 트리거(35/60/100/130/150초) + 오염도 85% 이상 즉시 트리거 */
+  function updateWaves(dt) {
+    const ws = G.waveState;
+    if (ws.pollCool > 0) ws.pollCool = Math.max(0, ws.pollCool - dt);
+    if (!ws.active) {
+      const next = WAVE_SCHEDULE[ws.idx];
+      if (next && G.elapsed >= next.at) { ws.idx++; startWave(next, false); }
+      else if (G.trash.length / POLLUTION_MAX >= POLL_CRISIS && ws.pollCool <= 0) startWave(POLL_WAVE, true);
+    } else {
+      const w = ws.active;
+      w.t += dt;
+      const alive = countWaveAlive(w.id);
+      w.alive = alive;
+      if (alive === 0) waveCleared(w);
+      else if (w.t >= w.dur) waveFailed(w);
+    }
+    G.litterMul = ws.active ? 1.4 : 1;
   }
 
   function dropLitter(e) {
@@ -1019,7 +1401,7 @@
     G.litterFx = G.litterFx.filter(function (f) { return f.t < f.dur + 0.12; });
   }
 
-  function throwProj() { /* v0.2: 행인은 플레이어에게 투척하지 않는다 */ }
+  function throwProj() { /* v0.3: 위기 웨이브 무단투기범의 투척은 litterFx 로 처리한다 */ }
   function updateProjs(dt) { G.projs.length = 0; }
 
   /* ------------------------------------------------------------------ 업데이트: 잡동사니 */
@@ -1057,9 +1439,24 @@
     for (const s of G.shocks) s.t += realDt;
     G.shocks = G.shocks.filter(function (s) { return s.t < s.dur; });
     if (G.banner) { G.banner.t += realDt; if (G.banner.t > G.banner.life) G.banner = null; }
-    if (G.flash > 0) G.flash = Math.max(0, G.flash - realDt * 1.2);
+    if (G.flash > 0) { G.flash = Math.max(0, G.flash - realDt * G.flashDecay); if (G.flash === 0) G.flashDecay = 1.2; }
+    // 필살기 바닥 데칼: 타이어 자국 0.6초 · 깨끗한 띠 0.5초(충격 뒤부터 페이드)
+    if (G.sig) {
+      if (G.sig.tracks && G.sig.tracks.length) {
+        for (const tk of G.sig.tracks) tk.t += realDt;
+        G.sig.tracks = G.sig.tracks.filter(function (tk) { return tk.t < tk.life; });
+      }
+      if (G.sig.band && G.sig.swept) {
+        G.sig.band.t += realDt;
+        if (G.sig.band.t >= G.sig.band.life) G.sig.band = null;
+      }
+    }
+    if (G.broomGhosts.length) {
+      for (const gh of G.broomGhosts) gh.t += realDt;
+      G.broomGhosts = G.broomGhosts.filter(function (gh) { return gh.t < gh.life; });
+    }
     G.trauma = Math.max(0, G.trauma - 1.6 * realDt);
-    const sh = 5.5 * G.trauma * G.trauma * (G.trauma > 0.02 ? 1 : 0);
+    const sh = SHAKE_MAX * G.trauma * G.trauma * (G.trauma > 0.02 ? 1 : 0);
     G.shakeX = (Math.random() * 2 - 1) * sh;
     G.shakeY = (Math.random() * 2 - 1) * sh;
   }
@@ -1095,18 +1492,15 @@
       } else {
         updatePlayer(dt);
         updatePedestrians(dt);
-        // 새 행인 등장 (화면 밖에서 걸어 들어온다)
+        // 새 행인 등장 — 평상시 12명 이하 유지
         G.spawnTimer -= dt;
         if (G.spawnTimer <= 0) {
-          G.spawnTimer = Math.max(0.30, 0.62 - G.wave * 0.05);
+          G.spawnTimer = Math.max(0.55, 1.0 - G.waveState.idx * 0.08);
           let active = 0;
-          for (const e of G.enemies) if (!e.captured) active++;
+          for (const e of G.enemies) if (!e.captured && !e.crisis) active++;
           if (active < MAX_PEDS) spawnFromEdge(false);
         }
-        // 웨이브 (45초마다) — 행인이 조금 더 빠르게 들어온다
-        G.waveTimer -= dt;
-        if (G.waveTimer <= 0) { G.waveTimer = 45; G.wave = Math.min(7, G.wave + 1); }
-        // 쓰레기 보충은 없음: 쓰레기는 행인이 버려서 쌓인다
+        updateWaves(dt);
         if (G.combo > 0) {
           G.comboTimer -= dt;
           if (G.comboTimer <= 0) { G.combo = 0; G.gauge = 0; G.readyChimed = false; }
@@ -1134,6 +1528,17 @@
       G.enemies = G.enemies.filter(function (e) { return !e.dead; });
       G.trash = G.trash.filter(function (t) { return !t.cleaned; });
     }
+
+    // 오염 경고(75% 이상): 경고 상태 + 주기적 경보음
+    const polR = G.trash.length / POLLUTION_MAX;
+    G.pollWarn = polR >= POLL_WARN;
+    if (G.pollWarn) {
+      G.alarmCd -= realDt;
+      if (G.alarmCd <= 0) {
+        G.alarmCd = 1.15; G.alarmCount++; G.stats.alarms++;
+        if (global.CLEANERA) global.CLEANERA.alarm();
+      }
+    } else { G.alarmCd = 0; }
   }
 
   /* ------------------------------------------------------------------ 입력: 포인터 */
@@ -1328,12 +1733,25 @@
     return n;
   }
 
+  /* 위기 웨이브 전체 처치(테스트 훅) — 남은 위기 적을 모두 빗자루로 잡은 것으로 처리 */
+  function killWave() {
+    const w = G.waveState.active;
+    if (!w) return 0;
+    let n = 0;
+    for (const e of G.enemies) {
+      if (e.waveId === w.id && !e.dead && !e.captured) { defeatCrisis(e, 1.5, n === 0); n++; }
+    }
+    return n;
+  }
+
   global.CLEANER = {
     W: W, H: H, UI: UI,
     state: G,
     POLLUTION_MAX: POLLUTION_MAX, CLEAN_GOAL: CLEAN_GOAL,
+    POLL_WARN: POLL_WARN, POLL_CRISIS: POLL_CRISIS, SHAKE_MAX: SHAKE_MAX,
+    WAVE_SCHEDULE: WAVE_SCHEDULE, POLL_WAVE: POLL_WAVE, TOR: TOR, DOZ: DOZ,
     start: startGame,
-    toHome: function () { G.phase = 'home'; G.sig.active = false; G.timeScale = 1; G.camLocked = false; },
+    toHome: function () { G.phase = 'home'; G.sig.active = false; G.timeScale = 1; G.camLocked = false; G.camZoom = 1; },
     pause: function () { if (G.phase === 'play') G.phase = 'pause'; },
     resume: function () { if (G.phase === 'pause') G.phase = 'play'; },
     toggleSig: toggleSig,
@@ -1341,6 +1759,8 @@
     setRegion: function (k) { G.home.region = k === 'street' ? 'street' : 'park'; },
     fireSignature: fireSignature,
     setCombo: setCombo,
+    addCombo: addCombo,
+    killWave: killWave,
     spawnBurst: spawnBurst,
     spawnTrashBurst: spawnTrashBurst,
     enemiesInView: enemiesInView,

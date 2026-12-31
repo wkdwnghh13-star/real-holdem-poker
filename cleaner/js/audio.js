@@ -70,18 +70,44 @@
 
     ui: function () { tone(660, 0.06, 'square', 0.10); tone(990, 0.08, 'square', 0.08, null, 0.04); },
     select: function () { tone(520, 0.05, 'square', 0.09); },
-    swing: function (step) {
+    swing: function (step, lvl) {
       if (!gate('swing', 40)) return;
-      const up = step === 3 ? 1.5 : 1.0;
+      const hi = lvl ? 1.14 : 1;      // 20콤보 이상: 피치·레이어 강화
+      const up = (step === 3 ? 1.5 : 1.0) * hi;
       noise(0.11, 0.16 * up, 'bandpass', 900 * up, 2400 * up, 1.2);
       tone(300 * up, 0.06, 'triangle', 0.05, 520 * up);
+      if (lvl) { noise(0.09, 0.07, 'highpass', 2600, 4200, 0.8); tone(620, 0.05, 'square', 0.035, 900); }
     },
-    hit: function (step) {
+    hit: function (step, lvl) {
       if (!gate('hit', 30)) return;
+      const hi = lvl ? 1.12 : 1;
       const v = step === 3 ? 1.35 : 1;
-      noise(0.07, 0.26 * v, 'lowpass', 1400, 240, 0.7);
-      tone(150, 0.09, 'square', 0.14 * v, 60);
-      tone(1250, 0.04, 'square', 0.05 * v);
+      noise(0.07, 0.26 * v, 'lowpass', 1400 * hi, 240 * hi, 0.7);
+      tone(150 * hi, 0.09, 'square', 0.14 * v, 60 * hi);
+      tone(1250 * hi, 0.04, 'square', 0.05 * v);
+      if (lvl) { tone(1880, 0.06, 'triangle', 0.06, 1320); noise(0.05, 0.12, 'bandpass', 3200, 1800, 1.4); }
+    },
+    combo: function (n) {
+      if (!gate('combo', 90)) return;
+      const base = 760 + Math.min(6, Math.floor((n || 5) / 5)) * 60;
+      tone(base, 0.06, 'square', 0.08);
+      tone(base * 1.5, 0.10, 'square', 0.08, null, 0.055);
+    },
+    alarm: function () {
+      if (!gate('alarm', 300)) return;
+      tone(760, 0.12, 'square', 0.09, 620);
+      tone(760, 0.12, 'square', 0.09, 620, 0.18);
+    },
+    wave: function () {
+      if (!gate('wave', 400)) return;
+      tone(330, 0.22, 'sawtooth', 0.10, 520);
+      tone(520, 0.22, 'sawtooth', 0.10, 330, 0.22);
+      tone(330, 0.22, 'sawtooth', 0.10, 520, 0.44);
+      noise(0.5, 0.10, 'lowpass', 300, 600, 0.8, 0.1);
+    },
+    waveClear: function () {
+      [660, 880, 1100, 1320].forEach(function (f, i) { tone(f, 0.13, 'square', 0.11, null, i * 0.07); });
+      tone(1760, 0.28, 'square', 0.10, null, 0.28);
     },
     kill: function () {
       if (!gate('kill', 40)) return;
