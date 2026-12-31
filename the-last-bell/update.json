@@ -1,12 +1,12 @@
 {
-  "version": "0.4.1",
-  "webVersion": "0.4.1",
-  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v041.zip",
-  "webSha256": "5241092ed78c1161225dfa5dd610aec18068efab7301d7bd3890bccacea12001",
-  "webSize": 2356962,
+  "version": "0.5.0",
+  "webVersion": "0.5.0",
+  "webUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/web_patch_v050.zip",
+  "webSha256": "1fbf622e06f565c5a568574d84f23d27da5ccd39afbb31f989cf34f4c9251fb5",
+  "webSize": 2378920,
   "minApkVersionCode": 5,
-  "apkVersionCode": 7,
-  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.4.1.apk",
-  "apkSha256": "0f6a666dc85269357f858c9682ce9e7bafc44d57f488f27a9f21c75e7bf41715",
-  "notes": "v0.4.1 — 루 두 포즈(지면 C·공중 B), 전체 Neo둥근모 폰트, 황금 커튼 배경 전환, 탭 타격감 강화, 시네마틱 슬로모션"
+  "apkVersionCode": 8,
+  "apkUrl": "https://wkdwnghh13-star.github.io/real-holdem-poker/the-last-bell/the_last_bell_v0.5.0.apk",
+  "apkSha256": "0d0bc8e1013949c247392e00321cc1f2cf9ff143252f8bc469a4a2f03c47c6d0",
+  "notes": "v0.5.0 — 홈 화면 전면 재설계(지배적 PLAY·불투명 카드), BELL RESONANCE(잔향→황금 파동→룬→MAX), PERFECT 연속 보상·칭호, 기록 8종·비교, 비밀 40개·기록 보관소, 일시정지·게임오버 버튼, 자동 업데이트·최신 버전 확인 버튼"
 }
