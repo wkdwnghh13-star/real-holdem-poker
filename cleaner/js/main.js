@@ -1,10 +1,14 @@
-/* CLEANER v0.1 — 부트스트랩: 캔버스 스케일·부팅·고정 루프·입력 연결 */
+/* CLEANER v0.2 — 부트스트랩: 고해상도 캔버스(기기 DPR 배) · 에셋 선로딩 · 입력 연결 · rAF 루프 */
 (function (global) {
   'use strict';
   const W = 360, H = 640;
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d', { alpha: false });
-  canvas.width = W; canvas.height = H;
+  // 기기 해상도에 맞춘 내부 렌더 해상도 (최대 3배) — 논리 좌표는 그대로 360×640
+  const RS = Math.max(1, Math.min(3, Math.round(global.devicePixelRatio || 1)));
+  canvas.width = W * RS; canvas.height = H * RS;
+  global.CLEANER_RS = RS;
+  global.PixelFont.setScale(RS);
   ctx.imageSmoothingEnabled = false;
 
   function resize() {
@@ -19,27 +23,23 @@
   global.addEventListener('resize', resize);
   resize();
 
-  /* 캔버스 밖(검은 레터박스) 터치도 캔버스 좌표계로 연장해 매핑한다 (클램프하지 않음) */
   function logicalPos(ev) {
     const r = canvas.getBoundingClientRect();
     return { x: (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H };
   }
 
-  /* ---------------------------------------------------------------- 부팅 */
+  /* ---------------------------------------------------------------- 부팅: 폰트 + 이미지 에셋 */
   const G = global.CLEANER.state;
-  global.PixelFont.load();
-  G.S = global.CLEANERSprites.build();
-  // 메이드 흰색 실루엣 (피격 플래시)
-  G.S.maidSil = {};
-  ['down', 'up', 'left', 'right'].forEach(function (d) {
-    G.S.maidSil[d] = global.CLEANERSprites.silhouette(G.S.maid[d][0]);
-  });
-  G.maps = global.CLEANERMaps.build(G.S);
-  const bimg = new Image();
-  bimg.onload = function () { G.dozerImg = bimg; };
-  bimg.onerror = function () { G.dozerImg = null; };
-  bimg.src = 'assets/bulldozer.png';
-  if (bimg.complete && bimg.naturalWidth) G.dozerImg = bimg;
+  let fontOk = false, artOk = false, imgs = null;
+  function tryReady() {
+    if (!fontOk || !artOk || G.S) return;
+    G.S = global.CLEANERSprites.build(imgs);
+    G.maps = global.CLEANERMaps.build(G.S);
+    G.phase = 'home';
+    G.ready = true;
+  }
+  global.PixelFont.load(function () { fontOk = true; tryReady(); });
+  global.CLEANERSprites.loadAll(function (out) { imgs = out; artOk = true; tryReady(); });
 
   /* ---------------------------------------------------------------- 입력: 포인터 */
   function onDown(ev) {
@@ -87,17 +87,13 @@
     last = now;
     if (dt > 0.1) dt = 0.1;
     if (dt < 0) dt = 0;
-    // fps 측정
     if (dt > 0) { fpsAcc += dt; fpsN++; if (fpsAcc >= 0.5) { fpsVal = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; } }
 
     if (G.phase === 'boot') {
-      if (global.PixelFont.isReady() && G.dozerImg) {
-        G.phase = 'home';
-        G.ready = true;
-      }
+      tryReady();
     }
-    if (!G.frozen) global.CLEANER.update(dt);
-    global.CLEANERRender.render(ctx, G);
+    if (G.S && !G.frozen) global.CLEANER.update(dt);
+    if (G.S) global.CLEANERRender.render(ctx, G, RS);
     global.CLEANER.frameCount++;
     global.requestAnimationFrame(frame);
   }
